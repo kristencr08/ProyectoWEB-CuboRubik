@@ -1,4 +1,3 @@
-
 const pool = require('../../DB/db');
 const {
   obtenerSucursalSeleccionada
@@ -418,6 +417,8 @@ const crearPedido = async (req, res) => {
 
     // -----------------------------------------------------
     // REGISTRAR VENTA PENDIENTE
+    // CORREGIDO: SE ELIMINÓ estado_pedido
+    // PORQUE NO EXISTE EN core.ventas
     // -----------------------------------------------------
 
     const ventaResult = await client.query(
@@ -428,8 +429,7 @@ const crearPedido = async (req, res) => {
           porcentaje_iva,
           iva,
           total,
-          estado,
-          estado_pedido
+          estado
        )
        VALUES (
           $1,
@@ -438,8 +438,7 @@ const crearPedido = async (req, res) => {
           13.00,
           $4,
           $5,
-          'PENDIENTE',
-          'PENDIENTE_PAGO'
+          'PENDIENTE'
        )
        RETURNING venta_id`,
       [

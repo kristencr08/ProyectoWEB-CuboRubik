@@ -66,6 +66,7 @@ const obtenerContextoCaja = async (usuarioId, sucursalId) => {
     pool.query(
       `SELECT
          t.turno_id,
+         t.cajero_id,
          t.estado,
          t.tipo_turno,
          t.efectivo_contado,
