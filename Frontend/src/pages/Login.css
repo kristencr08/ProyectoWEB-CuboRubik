@@ -163,6 +163,56 @@
   background-color: #17392C !important;
 }
 
+.login-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.login-branch-card {
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #D9CEBD;
+  border-radius: 9px;
+  background-color: #FFFEFC;
+  color: #214B3B;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.login-branch-card:hover:not(:disabled),
+.login-branch-card:focus-visible {
+  border-color: #214B3B;
+  box-shadow: 0 0 0 3px rgba(33, 75, 59, 0.12);
+}
+
+.login-branch-card:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.login-branch-card i {
+  font-size: 24px;
+}
+
+.login-branch-card strong {
+  font-size: 17px;
+}
+
+.login-branch-card span {
+  color: #81776B;
+  font-size: 13px;
+}
+
+.login-back-button {
+  width: 100%;
+  margin-top: 12px;
+  color: #214B3B !important;
+}
 
 /*PIE DEL FORMULARIO*/
 

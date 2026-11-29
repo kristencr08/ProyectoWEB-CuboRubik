@@ -55,6 +55,9 @@ function aQuery(filtros = {}) {
 export const api = {
   // Auth y perfil
   login: (usuario, clave) => request('/auth/login', { method: 'POST', body: { usuario, clave } }),
+  sucursales: () => request('/auth/sucursales'),
+  seleccionarSucursal: (sucursalId) =>
+    request('/auth/seleccionar-sucursal', { method: 'POST', body: { sucursalId } }),
   perfil: () => request('/perfil'),
   turnoActual: () => request('/perfil/turno-actual'),
 
