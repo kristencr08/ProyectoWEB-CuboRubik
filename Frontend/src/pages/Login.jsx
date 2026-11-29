@@ -188,7 +188,7 @@ export default function Login() {
                       disabled={sucursalEnProceso !== null}
                       onClick={() => handleSeleccionarSucursal(sucursal.id)}
                     >
-                      <i className="bi bi-shop-window" aria-hidden="true" />
+                      <i className="bi bi-geo-alt" aria-hidden="true" />
                       <strong>
                         {sucursal.nombre.replace(/^Sucursal\s+/i, '')}
                       </strong>
