@@ -19,6 +19,7 @@ const facturasRoutes = require('./routes/facturasRoutes');
 const cocinaRoutes = require('./routes/cocinaRoutes');
 
 const app = express();
+const { verificarToken } = require('./middlewares/authMiddleware');
 
 // Middlewares
 app.use(cors());
@@ -26,6 +27,23 @@ app.use(express.json());
 
 // Rutas existentes
 app.use('/api/auth', authRoutes);
+// Exigir una sesión válida con sucursal seleccionada
+app.use('/api', verificarToken, (req, res, next) => {
+  const usuario = req.usuario;
+
+  if (
+    usuario?.tipo !== 'sesion' ||
+    !Number.isInteger(usuario?.sucursal_id) ||
+    usuario.sucursal_id <= 0
+  ) {
+    return res.status(403).json({
+      ok: false,
+      mensaje: 'Debe iniciar sesión y seleccionar una sucursal.'
+    });
+  }
+
+  next();
+});
 app.use('/api/pos', posRoutes);
 app.use('/api/caja', cajaRoutes);
 app.use('/api/nomina', nominaRoutes);

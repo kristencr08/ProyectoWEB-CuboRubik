@@ -1,8 +1,11 @@
+
 const pool = require('../../DB/db');
 const {
   descontarStockVenta
 } = require('./inventarioService');
-
+const {
+  obtenerSucursalSeleccionada
+} = require('./contextoService');
 
 // =========================================================
 // UTILIDAD PARA ERRORES CONTROLADOS
@@ -13,11 +16,19 @@ const crearError = (mensaje, status = 400) => {
   return error;
 };
 
-
 // =========================================================
 // 1. CONSULTAR PEDIDOS PENDIENTES DE PAGO
 // =========================================================
-const obtenerPedidosPendientesPago = async (usuarioId) => {
+const obtenerPedidosPendientesPago = async (
+  usuarioId,
+  sucursalId
+) => {
+  await obtenerSucursalSeleccionada(
+    pool,
+    usuarioId,
+    sucursalId
+  );
+
   const resultado = await pool.query(
     `SELECT
         v.venta_id,
@@ -46,10 +57,11 @@ const obtenerPedidosPendientesPago = async (usuarioId) => {
           ) FILTER (WHERE dv.detalle_venta_id IS NOT NULL),
           '[]'::json
         ) AS detalles
-
      FROM core.ventas v
      INNER JOIN core.turnos_caja t
        ON t.turno_id = v.turno_id
+     INNER JOIN core.cajas c
+       ON c.caja_id = t.caja_id
      INNER JOIN core.detalle_ventas dv
        ON dv.venta_id = v.venta_id
      INNER JOIN core.productos p
@@ -57,6 +69,7 @@ const obtenerPedidosPendientesPago = async (usuarioId) => {
      LEFT JOIN core.facturas f
        ON f.venta_id = v.venta_id
      WHERE t.cajero_id = $1
+       AND c.sucursal_id = $2
        AND t.estado = 'ABIERTO'
        AND t.fecha_cierre IS NULL
        AND v.estado = 'PENDIENTE'
@@ -75,11 +88,11 @@ const obtenerPedidosPendientesPago = async (usuarioId) => {
         f.serie,
         f.numero
      ORDER BY v.fecha ASC`,
-    [usuarioId]
+    [usuarioId, sucursalId]
   );
+
   return resultado.rows;
 };
-
 
 // =========================================================
 // 2. REGISTRAR EL PAGO DE UN PEDIDO
@@ -87,27 +100,44 @@ const obtenerPedidosPendientesPago = async (usuarioId) => {
 const registrarPagoPedido = async ({
   ventaId,
   usuarioId,
+  sucursalId,
   metodoPago,
   referencia
 }) => {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
 
+    // Validar que el usuario pueda trabajar
+    // con la sucursal seleccionada.
+    await obtenerSucursalSeleccionada(
+      client,
+      usuarioId,
+      sucursalId
+    );
+
     // -----------------------------------------------------
-    // VALIDAR LA VENTA
+    // VALIDAR LA VENTA Y SU SUCURSAL
     // -----------------------------------------------------
     const ventaInicial = await client.query(
       `SELECT
-          venta_id,
-          turno_id
-       FROM core.ventas
-       WHERE venta_id = $1`,
-      [ventaId]
+          v.venta_id,
+          v.turno_id
+       FROM core.ventas v
+       INNER JOIN core.turnos_caja t
+         ON t.turno_id = v.turno_id
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE v.venta_id = $1
+         AND c.sucursal_id = $2`,
+      [ventaId, sucursalId]
     );
+
     if (ventaInicial.rowCount === 0) {
-      throw crearError('El pedido no existe.', 404);
+      throw crearError('El pedido no existe en la sucursal seleccionada.', 404);
     }
+
     const turnoId = ventaInicial.rows[0].turno_id;
 
     // -----------------------------------------------------
@@ -123,13 +153,17 @@ const registrarPagoPedido = async ({
        INNER JOIN core.cajas c
          ON c.caja_id = t.caja_id
        WHERE t.turno_id = $1
+         AND c.sucursal_id = $2
        FOR UPDATE OF t`,
-      [turnoId]
+      [turnoId, sucursalId]
     );
+
     if (turno.rowCount === 0) {
-      throw crearError('El turno asociado al pedido no existe.', 404);
+      throw crearError('El turno asociado al pedido no existe en esta sucursal.', 404);
     }
+
     const datosTurno = turno.rows[0];
+
     if (
       datosTurno.estado !== 'ABIERTO' ||
       datosTurno.cajero_id === null
@@ -139,6 +173,7 @@ const registrarPagoPedido = async ({
         409
       );
     }
+
     if (
       String(datosTurno.cajero_id) !== String(usuarioId)
     ) {
@@ -161,20 +196,24 @@ const registrarPagoPedido = async ({
           estado_pedido
        FROM core.ventas
        WHERE venta_id = $1
+         AND turno_id = $2
        FOR UPDATE`,
-      [ventaId]
+      [ventaId, turnoId]
     );
+
     if (ventaResult.rowCount === 0) {
       throw crearError('El pedido ya no está disponible.', 404);
     }
 
     const venta = ventaResult.rows[0];
+
     if (String(venta.turno_id) !== String(turnoId)) {
       throw crearError(
         'El turno del pedido ha cambiado.',
         409
       );
     }
+
     if (
       venta.estado !== 'PENDIENTE' ||
       venta.estado_pedido !== 'PENDIENTE_PAGO'
@@ -192,6 +231,7 @@ const registrarPagoPedido = async ({
        LIMIT 1`,
       [ventaId]
     );
+
     if (pagoExistente.rowCount > 0) {
       throw crearError(
         'El pedido ya tiene un pago registrado.',
@@ -209,6 +249,7 @@ const registrarPagoPedido = async ({
          AND activo = TRUE`,
       [metodoPago]
     );
+
     if (metodoResult.rowCount === 0) {
       throw crearError(
         'El método de pago no existe o está inactivo.',
@@ -219,7 +260,6 @@ const registrarPagoPedido = async ({
     // -----------------------------------------------------
     // OBTENER DETALLES Y TIPO DE PRODUCTO
     // -----------------------------------------------------
-
     const detallesResult = await client.query(
       `SELECT
           dv.producto_id,
@@ -232,12 +272,14 @@ const registrarPagoPedido = async ({
        ORDER BY dv.producto_id`,
       [ventaId]
     );
+
     if (detallesResult.rowCount === 0) {
       throw crearError(
         'El pedido no contiene productos.',
         409
       );
     }
+
     const detalles = detallesResult.rows.map(item => ({
       producto_id: item.producto_id,
       cantidad: Number(item.cantidad),
@@ -250,6 +292,7 @@ const registrarPagoPedido = async ({
     // REGISTRAR EL PAGO
     // -----------------------------------------------------
     const monto = Number(venta.total).toFixed(2);
+
     const pagoResult = await client.query(
       `INSERT INTO core.pagos (
           venta_id,
@@ -270,8 +313,9 @@ const registrarPagoPedido = async ({
 
     // El trigger de la migración 14 se encarga de crear
     // el movimiento de caja si el método es EFECTIVO.
+
     // -----------------------------------------------------
-    // DESCONTAR INVENTARIO
+    // DESCONTAR INVENTARIO DE LA SUCURSAL SELECCIONADA
     // -----------------------------------------------------
     const movimientos = await descontarStockVenta(
       client,
@@ -289,6 +333,7 @@ const registrarPagoPedido = async ({
     const requiereCocina = detalles.some(
       item => item.tipo_producto === 'ELABORADO'
     );
+
     const estadoPedido = requiereCocina
       ? 'PENDIENTE_PREPARACION'
       : 'LISTO_PARA_ENTREGA';
@@ -302,14 +347,17 @@ const registrarPagoPedido = async ({
           estado = 'PAGADA',
           estado_pedido = $1
        WHERE venta_id = $2
+         AND turno_id = $3
          AND estado = 'PENDIENTE'
          AND estado_pedido = 'PENDIENTE_PAGO'
        RETURNING venta_id, estado, estado_pedido, total`,
       [
         estadoPedido,
-        ventaId
+        ventaId,
+        turnoId
       ]
     );
+
     if (ventaActualizada.rowCount !== 1) {
       throw crearError(
         'No fue posible confirmar el pago del pedido.',
@@ -317,10 +365,8 @@ const registrarPagoPedido = async ({
       );
     }
 
-    // -----------------------------------------------------
-    // CONFIRMAR TRANSACCIÓN
-    // -----------------------------------------------------
     await client.query('COMMIT');
+
     return {
       pago: pagoResult.rows[0],
       venta: ventaActualizada.rows[0],
@@ -341,7 +387,16 @@ const registrarPagoPedido = async ({
 // =========================================================
 // 3. CONSULTAR PEDIDOS LISTOS PARA ENTREGA
 // =========================================================
-const obtenerPedidosListosEntrega = async (usuarioId) => {
+const obtenerPedidosListosEntrega = async (
+  usuarioId,
+  sucursalId
+) => {
+  await obtenerSucursalSeleccionada(
+    pool,
+    usuarioId,
+    sucursalId
+  );
+
   const resultado = await pool.query(
     `SELECT
         v.venta_id,
@@ -370,6 +425,8 @@ const obtenerPedidosListosEntrega = async (usuarioId) => {
      FROM core.ventas v
      INNER JOIN core.turnos_caja t
        ON t.turno_id = v.turno_id
+     INNER JOIN core.cajas c
+       ON c.caja_id = t.caja_id
      INNER JOIN core.detalle_ventas dv
        ON dv.venta_id = v.venta_id
      INNER JOIN core.productos p
@@ -377,6 +434,7 @@ const obtenerPedidosListosEntrega = async (usuarioId) => {
      LEFT JOIN core.facturas f
        ON f.venta_id = v.venta_id
      WHERE t.cajero_id = $1
+       AND c.sucursal_id = $2
        AND t.estado = 'ABIERTO'
        AND t.fecha_cierre IS NULL
        AND v.estado = 'PAGADA'
@@ -394,8 +452,9 @@ const obtenerPedidosListosEntrega = async (usuarioId) => {
         f.serie,
         f.numero
      ORDER BY v.fecha ASC`,
-    [usuarioId]
+    [usuarioId, sucursalId]
   );
+
   return resultado.rows;
 };
 
@@ -404,24 +463,41 @@ const obtenerPedidosListosEntrega = async (usuarioId) => {
 // =========================================================
 const confirmarEntregaPedido = async ({
   ventaId,
-  usuarioId
+  usuarioId,
+  sucursalId
 }) => {
   const client = await pool.connect();
-  try {
 
+  try {
     await client.query('BEGIN');
+
+    await obtenerSucursalSeleccionada(
+      client,
+      usuarioId,
+      sucursalId
+    );
+
     // -----------------------------------------------------
-    // IDENTIFICAR TURNO DE LA VENTA
+    // IDENTIFICAR TURNO DE LA VENTA EN ESTA SUCURSAL
     // -----------------------------------------------------
     const ventaInicial = await client.query(
-      `SELECT venta_id, turno_id
-       FROM core.ventas
-       WHERE venta_id = $1`,
-      [ventaId]
+      `SELECT
+          v.venta_id,
+          v.turno_id
+       FROM core.ventas v
+       INNER JOIN core.turnos_caja t
+         ON t.turno_id = v.turno_id
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE v.venta_id = $1
+         AND c.sucursal_id = $2`,
+      [ventaId, sucursalId]
     );
+
     if (ventaInicial.rowCount === 0) {
-      throw crearError('El pedido no existe.', 404);
+      throw crearError('El pedido no existe en la sucursal seleccionada.', 404);
     }
+
     const turnoId = ventaInicial.rows[0].turno_id;
 
     // -----------------------------------------------------
@@ -437,14 +513,17 @@ const confirmarEntregaPedido = async ({
        INNER JOIN core.cajas c
          ON c.caja_id = t.caja_id
        WHERE t.turno_id = $1
+         AND c.sucursal_id = $2
        FOR UPDATE OF t`,
-      [turnoId]
+      [turnoId, sucursalId]
     );
+
     if (turno.rowCount === 0) {
-      throw crearError('El turno del pedido no existe.', 404);
+      throw crearError('El turno del pedido no existe en esta sucursal.', 404);
     }
 
     const datosTurno = turno.rows[0];
+
     if (
       datosTurno.estado !== 'ABIERTO' ||
       datosTurno.cajero_id === null
@@ -454,6 +533,7 @@ const confirmarEntregaPedido = async ({
         409
       );
     }
+
     if (
       String(datosTurno.cajero_id) !== String(usuarioId)
     ) {
@@ -475,26 +555,31 @@ const confirmarEntregaPedido = async ({
           usuario_entrega_id
        FROM core.ventas
        WHERE venta_id = $1
+         AND turno_id = $2
        FOR UPDATE`,
-      [ventaId]
+      [ventaId, turnoId]
     );
+
     if (venta.rowCount === 0) {
       throw crearError('El pedido ya no está disponible.', 404);
     }
 
     const datosVenta = venta.rows[0];
+
     if (datosVenta.estado !== 'PAGADA') {
       throw crearError(
         'No se puede entregar un pedido que no está pagado.',
         409
       );
-    } 
+    }
+
     if (datosVenta.estado_pedido !== 'LISTO_PARA_ENTREGA') {
       throw crearError(
         'El pedido todavía no está listo para entregar.',
         409
       );
     }
+
     if (
       String(datosVenta.turno_id) !== String(turnoId)
     ) {
@@ -503,6 +588,7 @@ const confirmarEntregaPedido = async ({
         409
       );
     }
+
     if (datosVenta.usuario_entrega_id !== null) {
       throw crearError(
         'El pedido ya tiene una entrega registrada.',
@@ -520,6 +606,7 @@ const confirmarEntregaPedido = async ({
           usuario_entrega_id = $1,
           fecha_entrega = CURRENT_TIMESTAMP
        WHERE venta_id = $2
+         AND turno_id = $3
          AND estado = 'PAGADA'
          AND estado_pedido = 'LISTO_PARA_ENTREGA'
          AND usuario_entrega_id IS NULL
@@ -529,15 +616,18 @@ const confirmarEntregaPedido = async ({
           estado_pedido,
           usuario_entrega_id,
           fecha_entrega`,
-      [usuarioId, ventaId]
+      [usuarioId, ventaId, turnoId]
     );
+
     if (actualizado.rowCount !== 1) {
       throw crearError(
         'No fue posible confirmar la entrega.',
         409
       );
     }
+
     await client.query('COMMIT');
+
     return actualizado.rows[0];
 
   } catch (error) {
@@ -548,8 +638,6 @@ const confirmarEntregaPedido = async ({
     client.release();
   }
 };
-
-
 
 // =========================================================
 // EXPORTAR SERVICIOS

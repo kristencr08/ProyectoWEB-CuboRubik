@@ -1,5 +1,6 @@
+
 const pool = require('../../DB/db');
-const { obtenerSucursalUsuario } = require('./contextoService');
+const { obtenerSucursalSeleccionada } = require('./contextoService');
 
 
 // UTILIDADES
@@ -7,24 +8,38 @@ const revertirTransaccion = async (client) => {
   await client.query('ROLLBACK').catch(() => {});
 };
 
-const validarUsuarioActivo = async (client, usuarioId, sucursalId, rolesPermitidos) => {
+const validarUsuarioActivo = async (
+  client,
+  usuarioId,
+  sucursalId,
+  rolesPermitidos,
+  exigirSucursalOriginal = true
+) => {
   const resultado = await client.query(
     `SELECT u.usuario_id, u.sucursal_id, r.nombre AS rol
      FROM core.usuarios u
      INNER JOIN core.roles r ON r.rol_id = u.rol_id
      WHERE u.usuario_id = $1
-       AND u.sucursal_id = $2
+       AND ($4::BOOLEAN = FALSE OR u.sucursal_id = $2)
        AND u.activo = TRUE
        AND r.activo = TRUE
        AND UPPER(r.nombre) = ANY($3::TEXT[])
      FOR SHARE OF u`,
-    [usuarioId, sucursalId, rolesPermitidos]
+    [usuarioId, sucursalId, rolesPermitidos, exigirSucursalOriginal]
   );
+
   return resultado.rows[0] || null;
 };
 
-const obtenerContextoCaja = async (usuarioId) => {
-  const sucursal = await obtenerSucursalUsuario(pool, usuarioId);
+
+// OBTENER CONTEXTO DE CAJA
+const obtenerContextoCaja = async (usuarioId, sucursalId) => {
+  const sucursal = await obtenerSucursalSeleccionada(
+    pool,
+    usuarioId,
+    sucursalId
+  );
+
   const [cajas, cajeros, turnos] = await Promise.all([
     pool.query(
       `SELECT caja_id, nombre
@@ -34,6 +49,7 @@ const obtenerContextoCaja = async (usuarioId) => {
        LIMIT 1`,
       [sucursal.sucursal_id]
     ),
+
     pool.query(
       `SELECT u.usuario_id, u.nombre
        FROM core.usuarios u
@@ -46,6 +62,7 @@ const obtenerContextoCaja = async (usuarioId) => {
        ORDER BY u.nombre`,
       [sucursal.sucursal_id]
     ),
+
     pool.query(
       `SELECT
          t.turno_id,
@@ -83,241 +100,331 @@ const obtenerContextoCaja = async (usuarioId) => {
 };
 
 
-
 // 1. ABRIR CAJA Y ASIGNAR CAJERO
-    const abrirCaja = async ({
-      cajaId,
+const abrirCaja = async ({
+  cajaId,
+  usuarioId,
+  sucursalId,
+  cajeroId,
+  tipoTurno,
+  montoInicial
+}) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    await obtenerSucursalSeleccionada(
+      client,
       usuarioId,
+      sucursalId
+    );
+
+    // Bloquear y comprobar la caja.
+    const caja = await client.query(
+      `SELECT caja_id, sucursal_id
+       FROM core.cajas
+       WHERE caja_id = $1
+         AND activo = TRUE
+       FOR UPDATE`,
+      [cajaId]
+    );
+
+    if (caja.rowCount === 0) {
+      throw new Error('La caja no existe o está inactiva.');
+    }
+
+    if (
+      Number(caja.rows[0].sucursal_id) !== Number(sucursalId)
+    ) {
+      throw new Error(
+        'La caja no pertenece a la sucursal seleccionada.'
+      );
+    }
+
+    // El usuario que abre debe ser administrador o gerente.
+    // No necesita tener esa sucursal como asignación original.
+    const administrador = await validarUsuarioActivo(
+      client,
+      usuarioId,
+      sucursalId,
+      ['ADMINISTRADOR', 'GERENTE'],
+      false
+    );
+
+    if (!administrador) {
+      throw new Error(
+        'No tienes permisos para abrir cajas en esta sucursal.'
+      );
+    }
+
+    // El cajero debe estar activo y pertenecer a la misma sucursal.
+    const cajero = await validarUsuarioActivo(
+      client,
       cajeroId,
-      tipoTurno,
-      montoInicial
-    }) => {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
+      sucursalId,
+      ['CAJERO']
+    );
 
-        // Bloquear y comprobar la caja.
-        const caja = await client.query(
-          `SELECT caja_id, sucursal_id
-          FROM core.cajas
-          WHERE caja_id = $1
-            AND activo = TRUE
-          FOR UPDATE`,
-          [cajaId]
-        );
-        if (caja.rowCount === 0) {
-          throw new Error('La caja no existe o está inactiva.');
-        }
-        const sucursalId = caja.rows[0].sucursal_id;
+    if (!cajero) {
+      throw new Error(
+        'El cajero no existe, está inactivo o no pertenece a esta sucursal.'
+      );
+    }
 
-        // El usuario que abre debe ser administrador o gerente.
-        const administrador = await validarUsuarioActivo(
-          client,
-          usuarioId,
-          sucursalId,
-          ['ADMINISTRADOR', 'GERENTE']
-        );
-        if (!administrador) {
-          throw new Error(
-            'No tienes permisos para abrir cajas en esta sucursal.'
-          );
-        }
+    // Comprobar que no exista un turno sin cierre autorizado.
+    const turnoAbierto = await client.query(
+      `SELECT turno_id, estado
+       FROM core.turnos_caja
+       WHERE caja_id = $1
+         AND fecha_cierre IS NULL
+       FOR UPDATE`,
+      [cajaId]
+    );
 
-        // El cajero debe estar activo y pertenecer a la misma sucursal.
-        const cajero = await validarUsuarioActivo(
-          client,
-          cajeroId,
-          sucursalId,
-          ['CAJERO']
-        );
-        if (!cajero) {
-          throw new Error(
-            'El cajero no existe, está inactivo o no pertenece a esta sucursal.'
-          );
-        }
+    if (turnoAbierto.rowCount > 0) {
+      throw new Error(
+        'Esta caja ya tiene un turno abierto o pendiente de autorización.'
+      );
+    }
 
-        // Comprobar que no exista un turno sin cierre autorizado.
-        const turnoAbierto = await client.query(
-          `SELECT turno_id, estado
-          FROM core.turnos_caja
-          WHERE caja_id = $1
-            AND fecha_cierre IS NULL
-          FOR UPDATE`,
-          [cajaId]
-        );
-        if (turnoAbierto.rowCount > 0) {
-          throw new Error(
-            'Esta caja ya tiene un turno abierto o pendiente de autorización.'
-          );
-        }
+    // Registrar la apertura y asignación.
+    const resultado = await client.query(
+      `INSERT INTO core.turnos_caja (
+        caja_id,
+        usuario_apertura,
+        cajero_id,
+        tipo_turno,
+        monto_inicial,
+        estado
+      )
+      VALUES ($1, $2, $3, $4, $5, 'ABIERTO')
+      RETURNING *`,
+      [cajaId, usuarioId, cajeroId, tipoTurno, montoInicial]
+    );
 
-        // Registrar la apertura y asignación.
-        const resultado = await client.query(
-          `INSERT INTO core.turnos_caja (
-            caja_id,
-            usuario_apertura,
-            cajero_id,
-            tipo_turno,
-            monto_inicial,
-            estado
-          )
-          VALUES ($1, $2, $3, $4, $5, 'ABIERTO')
-          RETURNING *`,
-          [cajaId, usuarioId, cajeroId, tipoTurno, montoInicial]
-        );
-        await client.query('COMMIT');
-        return resultado.rows[0];
-      } catch (error) {
-        await revertirTransaccion(client);
-        if (error.code === '23505') {
-          throw new Error('Ya existe un turno activo para esta caja.');
-        }
-        throw error;
-      } finally {
-        client.release();
-      }
-    };
+    await client.query('COMMIT');
 
+    return resultado.rows[0];
+
+  } catch (error) {
+    await revertirTransaccion(client);
+
+    if (error.code === '23505') {
+      throw new Error('Ya existe un turno activo para esta caja.');
+    }
+
+    throw error;
+
+  } finally {
+    client.release();
+  }
+};
 
 
 // 2. REGISTRAR MOVIMIENTO DE CAJA
-    const registrarMovimiento = async ({
-      turnoId,
+const registrarMovimiento = async ({
+  turnoId,
+  usuarioId,
+  sucursalId,
+  tipo,
+  monto,
+  descripcion
+}) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    await obtenerSucursalSeleccionada(
+      client,
       usuarioId,
-      tipo,
-      monto,
-      descripcion
-    }) => {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
+      sucursalId
+    );
 
-        // Bloquear el turno y comprobar que siga abierto.
-        const turno = await client.query(
-          `SELECT turno_id, cajero_id, estado
-          FROM core.turnos_caja
-          WHERE turno_id = $1
-          FOR UPDATE`,
-          [turnoId]
-        );
-        if (turno.rowCount === 0) {
-          throw new Error('El turno indicado no existe.');
-        }
+    // Bloquear el turno y comprobar su sucursal.
+    const turno = await client.query(
+      `SELECT
+         t.turno_id,
+         t.cajero_id,
+         t.estado,
+         c.sucursal_id
+       FROM core.turnos_caja t
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE t.turno_id = $1
+       FOR UPDATE`,
+      [turnoId]
+    );
 
-        const datosTurno = turno.rows[0];
-        if (datosTurno.estado !== 'ABIERTO') {
-          throw new Error(
-            'Solo se permiten movimientos en turnos abiertos.'
-          );
-        }
-        // Solo el cajero asignado puede registrar movimientos.
-        if (String(datosTurno.cajero_id) !== String(usuarioId)) {
-          throw new Error(
-            'No puedes registrar movimientos en un turno asignado a otro cajero.'
-          );
-        }
+    if (turno.rowCount === 0) {
+      throw new Error('El turno indicado no existe.');
+    }
 
-        const resultado = await client.query(
-          `INSERT INTO core.movimientos_caja (
-            turno_id,
-            usuario_id,
-            tipo,
-            monto,
-            descripcion
-          )
-          VALUES ($1, $2, $3, $4, $5)
-          RETURNING *`,
-          [turnoId, usuarioId, tipo, monto, descripcion.trim()]
-        );
-        await client.query('COMMIT');
-        return resultado.rows[0];
-      } catch (error) {
-        await revertirTransaccion(client);
-        throw error;
-      } finally {
-        client.release();
-      }
-    };
+    const datosTurno = turno.rows[0];
 
+    if (
+      Number(datosTurno.sucursal_id) !== Number(sucursalId)
+    ) {
+      throw new Error(
+        'El turno no pertenece a la sucursal seleccionada.'
+      );
+    }
+
+    if (datosTurno.estado !== 'ABIERTO') {
+      throw new Error(
+        'Solo se permiten movimientos en turnos abiertos.'
+      );
+    }
+
+    // Solo el cajero asignado puede registrar movimientos.
+    if (String(datosTurno.cajero_id) !== String(usuarioId)) {
+      throw new Error(
+        'No puedes registrar movimientos en un turno asignado a otro cajero.'
+      );
+    }
+
+    const resultado = await client.query(
+      `INSERT INTO core.movimientos_caja (
+        turno_id,
+        usuario_id,
+        tipo,
+        monto,
+        descripcion
+      )
+      VALUES ($1, $2, $3, $4, $5)
+      RETURNING *`,
+      [turnoId, usuarioId, tipo, monto, descripcion.trim()]
+    );
+
+    await client.query('COMMIT');
+
+    return resultado.rows[0];
+
+  } catch (error) {
+    await revertirTransaccion(client);
+    throw error;
+
+  } finally {
+    client.release();
+  }
+};
 
 
 // 3. SOLICITAR CIERRE DE CAJA
-    const solicitarCierreCaja = async ({
-      turnoId,
+const solicitarCierreCaja = async ({
+  turnoId,
+  usuarioId,
+  sucursalId,
+  efectivoContado,
+  tarjetaContada,
+  bitcoinContado,
+  chivoWalletContado
+}) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    await obtenerSucursalSeleccionada(
+      client,
       usuarioId,
-      efectivoContado,
-      tarjetaContada,
-      bitcoinContado,
-      chivoWalletContado
-    }) => {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const turno = await client.query(
-          `SELECT turno_id, cajero_id, estado
-          FROM core.turnos_caja
-          WHERE turno_id = $1
-          FOR UPDATE`,
-          [turnoId]
-        );
-        if (turno.rowCount === 0) {
-          throw new Error('El turno indicado no existe.');
-        }
+      sucursalId
+    );
 
-        const datosTurno = turno.rows[0];
-        if (datosTurno.estado !== 'ABIERTO') {
-          throw new Error(
-            'El turno no está abierto o ya tiene una solicitud de cierre.'
-          );
-        }
-        // Solo el cajero asignado puede solicitar el cierre.
-        if (String(datosTurno.cajero_id) !== String(usuarioId)) {
-          throw new Error(
-            'Solo el cajero asignado puede solicitar el cierre.'
-          );
-        }
+    const turno = await client.query(
+      `SELECT
+         t.turno_id,
+         t.cajero_id,
+         t.estado,
+         c.sucursal_id
+       FROM core.turnos_caja t
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE t.turno_id = $1
+       FOR UPDATE`,
+      [turnoId]
+    );
 
-        const resultado = await client.query(
-          `UPDATE core.turnos_caja
-          SET
-            estado = 'PENDIENTE_CIERRE',
-            usuario_solicita_cierre = $1,
-            fecha_solicitud_cierre = CURRENT_TIMESTAMP,
-            efectivo_contado = $2,
-            tarjeta_contada = $3,
-            bitcoin_contado = $4,
-            chivo_wallet_contado = $5
-          WHERE turno_id = $6
-          RETURNING *`,
-          [
-            usuarioId,
-            efectivoContado,
-            tarjetaContada,
-            bitcoinContado,
-            chivoWalletContado,
-            turnoId
-          ]
-        );
-        await client.query('COMMIT');
-        return resultado.rows[0];
-      } catch (error) {
-        await revertirTransaccion(client);
-        throw error;
-      } finally {
-        client.release();
-      }
-    };
+    if (turno.rowCount === 0) {
+      throw new Error('El turno indicado no existe.');
+    }
 
+    const datosTurno = turno.rows[0];
+
+    if (
+      Number(datosTurno.sucursal_id) !== Number(sucursalId)
+    ) {
+      throw new Error(
+        'El turno no pertenece a la sucursal seleccionada.'
+      );
+    }
+
+    if (datosTurno.estado !== 'ABIERTO') {
+      throw new Error(
+        'El turno no está abierto o ya tiene una solicitud de cierre.'
+      );
+    }
+
+    // Solo el cajero asignado puede solicitar el cierre.
+    if (String(datosTurno.cajero_id) !== String(usuarioId)) {
+      throw new Error(
+        'Solo el cajero asignado puede solicitar el cierre.'
+      );
+    }
+
+    const resultado = await client.query(
+      `UPDATE core.turnos_caja
+       SET
+         estado = 'PENDIENTE_CIERRE',
+         usuario_solicita_cierre = $1,
+         fecha_solicitud_cierre = CURRENT_TIMESTAMP,
+         efectivo_contado = $2,
+         tarjeta_contada = $3,
+         bitcoin_contado = $4,
+         chivo_wallet_contado = $5
+       WHERE turno_id = $6
+       RETURNING *`,
+      [
+        usuarioId,
+        efectivoContado,
+        tarjetaContada,
+        bitcoinContado,
+        chivoWalletContado,
+        turnoId
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    return resultado.rows[0];
+
+  } catch (error) {
+    await revertirTransaccion(client);
+    throw error;
+
+  } finally {
+    client.release();
+  }
+};
 
 
 // 4. AUTORIZAR CIERRE DE CAJA
 const autorizarCierreCaja = async ({
   turnoId,
-  usuarioAutorizacion
+  usuarioAutorizacion,
+  sucursalId
 }) => {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
+
+    await obtenerSucursalSeleccionada(
+      client,
+      usuarioAutorizacion,
+      sucursalId
+    );
 
     // Bloquear el turno pendiente.
     const turno = await client.query(
@@ -340,29 +447,44 @@ const autorizarCierreCaja = async ({
        FOR UPDATE OF t`,
       [turnoId]
     );
+
     if (turno.rowCount === 0) {
       throw new Error('El turno indicado no existe.');
     }
 
     const datosTurno = turno.rows[0];
+
+    if (
+      Number(datosTurno.sucursal_id) !== Number(sucursalId)
+    ) {
+      throw new Error(
+        'El turno no pertenece a la sucursal seleccionada.'
+      );
+    }
+
     if (datosTurno.estado !== 'PENDIENTE_CIERRE') {
       throw new Error(
         'El turno no tiene una solicitud de cierre pendiente.'
       );
     }
 
-    // El administrador o gerente debe pertenecer a la sucursal.
+    // El administrador o gerente debe estar activo y tener
+    // un rol autorizado. No necesita pertenecer originalmente
+    // a la sucursal seleccionada.
     const autorizador = await validarUsuarioActivo(
       client,
       usuarioAutorizacion,
       datosTurno.sucursal_id,
-      ['ADMINISTRADOR', 'GERENTE']
+      ['ADMINISTRADOR', 'GERENTE'],
+      false
     );
+
     if (!autorizador) {
       throw new Error(
         'No tienes permisos para autorizar cierres en esta sucursal.'
       );
     }
+
     // El cajero no puede autorizar su propia solicitud.
     if (
       String(datosTurno.usuario_solicita_cierre) ===
@@ -374,7 +496,7 @@ const autorizarCierreCaja = async ({
     }
 
 
-    // CALCULAR EFECTIVO ESPERADO---------------------------
+    // CALCULAR EFECTIVO ESPERADO
     const movimientos = await client.query(
       `SELECT
          COALESCE(
@@ -389,8 +511,10 @@ const autorizarCierreCaja = async ({
        WHERE turno_id = $1`,
       [turnoId]
     );
+
     const ingresos = Number(movimientos.rows[0].ingresos);
     const egresos = Number(movimientos.rows[0].egresos);
+
     const efectivoEsperado = Number(
       (
         Number(datosTurno.monto_inicial) +
@@ -400,7 +524,7 @@ const autorizarCierreCaja = async ({
     );
 
 
-    // CALCULAR PAGOS ELECTRÓNICOS NETOS---------------------------
+    // CALCULAR PAGOS ELECTRÓNICOS NETOS
     const pagos = await client.query(
       `SELECT
          mp.codigo,
@@ -435,33 +559,47 @@ const autorizarCierreCaja = async ({
       BITCOIN: 0,
       CHIVO_WALLET: 0
     };
+
     for (const pago of pagos.rows) {
       montosEsperados[pago.codigo] =
         Number(Number(pago.monto_esperado).toFixed(2));
     }
+
     const tarjetaEsperada = montosEsperados.TARJETA;
     const bitcoinEsperado = montosEsperados.BITCOIN;
     const chivoWalletEsperado = montosEsperados.CHIVO_WALLET;
 
-    
-    // CALCULAR DIFERENCIAS---------------------------
+
+    // CALCULAR DIFERENCIAS
     const diferencias = {
       efectivo: Number(
-        (Number(datosTurno.efectivo_contado) - efectivoEsperado).toFixed(2)
+        (
+          Number(datosTurno.efectivo_contado) -
+          efectivoEsperado
+        ).toFixed(2)
       ),
       tarjeta: Number(
-        (Number(datosTurno.tarjeta_contada) - tarjetaEsperada).toFixed(2)
+        (
+          Number(datosTurno.tarjeta_contada) -
+          tarjetaEsperada
+        ).toFixed(2)
       ),
       bitcoin: Number(
-        (Number(datosTurno.bitcoin_contado) - bitcoinEsperado).toFixed(2)
+        (
+          Number(datosTurno.bitcoin_contado) -
+          bitcoinEsperado
+        ).toFixed(2)
       ),
       chivoWallet: Number(
-        (Number(datosTurno.chivo_wallet_contado) - chivoWalletEsperado).toFixed(2)
+        (
+          Number(datosTurno.chivo_wallet_contado) -
+          chivoWalletEsperado
+        ).toFixed(2)
       )
     };
 
-    
-    // AUTORIZAR Y CERRAR DEFINITIVAMENTE---------------------------
+
+    // AUTORIZAR Y CERRAR DEFINITIVAMENTE
     const resultado = await client.query(
       `UPDATE core.turnos_caja
        SET
@@ -484,7 +622,9 @@ const autorizarCierreCaja = async ({
         turnoId
       ]
     );
+
     await client.query('COMMIT');
+
     return {
       cierre: resultado.rows[0],
       resumen: {
@@ -501,9 +641,11 @@ const autorizarCierreCaja = async ({
         diferencias
       }
     };
+
   } catch (error) {
     await revertirTransaccion(client);
     throw error;
+
   } finally {
     client.release();
   }

@@ -1,9 +1,10 @@
+
 // CONTROLADOR DE CUENTAS POR PAGAR
 
 const pool = require('../../DB/db');
 const { responderError } = require('../utils/errores');
 const { leerIdRuta, leerLimite, leerOpcion } = require('../utils/consultas');
-const { obtenerSucursalUsuario } = require('../services/contextoService');
+const { obtenerSucursalSeleccionada } = require('../services/contextoService');
 const service = require('../services/cuentasPagarService');
 const { validarPago } = require('../validators/comprasValidation');
 
@@ -12,7 +13,11 @@ const ESTADOS_CXP = ['PENDIENTE', 'PARCIAL', 'PAGADA'];
 // GET /api/cuentas-por-pagar?estado=&proveedorId=&vencidas=true&limite=
 const obtenerCuentas = async (req, res) => {
   try {
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const cuentas = await service.listarCuentas(sucursal.sucursal_id, {
       estado: leerOpcion(req.query.estado, ESTADOS_CXP, 'El estado'),
@@ -32,7 +37,12 @@ const obtenerCuentas = async (req, res) => {
 // GET /api/cuentas-por-pagar/resumen
 const obtenerResumen = async (req, res) => {
   try {
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
+
     const resumen = await service.obtenerResumen(sucursal.sucursal_id);
 
     return res.status(200).json({ ok: true, resumen });
@@ -45,7 +55,12 @@ const obtenerResumen = async (req, res) => {
 const obtenerCuentaPorId = async (req, res) => {
   try {
     const cxpId = leerIdRuta(req.params.cxpId, 'identificador de cuenta');
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const cuenta = await service.obtenerCuenta(cxpId, sucursal.sucursal_id);
 
@@ -65,7 +80,11 @@ const registrarPago = async (req, res) => {
       return res.status(400).json({ ok: false, errores: validacion.errores });
     }
 
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const resultado = await service.registrarPago({
       cxpId,

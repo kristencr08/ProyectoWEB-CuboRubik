@@ -1,16 +1,15 @@
+
 const nominaService = require('../services/nominaService');
 const pool = require('../../DB/db');
-const { obtenerSucursalUsuario } = require('../services/contextoService');
+const { obtenerSucursalSeleccionada } = require('../services/contextoService');
 const {
     validarEmpleado,
     validarPlanilla,
     esIdValido
 } = require('../validators/nominaValidation');
 
-
 // MANEJO CENTRALIZADO DE ERRORES
 const manejarError = (res, error) => {
-    // Registrar detalles técnicos únicamente en el servidor.
     console.error('ERROR COMPLETO DE NÓMINA:', {
         message: error.message,
         code: error.code,
@@ -22,7 +21,6 @@ const manejarError = (res, error) => {
         where: error.where
     });
 
-    // Errores personalizados del servicio.
     if (error.status) {
         return res.status(error.status).json({
             ok: false,
@@ -30,37 +28,56 @@ const manejarError = (res, error) => {
         });
     }
 
-    // Restricciones de PostgreSQL.
     if (error.code === '23505') {
         return res.status(409).json({
             ok: false,
             mensaje: 'El registro ya existe o está duplicado.'
         });
     }
+
     if (error.code === '23503') {
         return res.status(400).json({
             ok: false,
             mensaje: 'La sucursal, empleado o planilla indicada no existe.'
         });
     }
+
     if (error.code === '23514' || error.code === '23502') {
         return res.status(400).json({
             ok: false,
             mensaje: 'Los datos no cumplen las reglas de nómina.'
         });
     }
+
     return res.status(500).json({
         ok: false,
         mensaje: 'Ocurrió un error interno al procesar la operación.'
     });
 };
 
+// Obtener y validar la sucursal del token.
+const obtenerContextoSucursal = async (req) => {
+    return obtenerSucursalSeleccionada(
+        pool,
+        req.usuario.id,
+        req.usuario.sucursal_id
+    );
+};
 
 // 1. REGISTRAR EMPLEADO
 const registrarEmpleado = async (req, res) => {
     try {
-        const datos = req.body;
+        const sucursal = await obtenerContextoSucursal(req);
+
+        // La sucursal del token sustituye cualquier valor enviado
+        // desde el frontend.
+        const datos = {
+            ...req.body,
+            sucursalId: sucursal.sucursal_id
+        };
+
         const validacion = validarEmpleado(datos);
+
         if (!validacion.valido) {
             return res.status(400).json({
                 ok: false,
@@ -69,16 +86,10 @@ const registrarEmpleado = async (req, res) => {
         }
 
         const empleado = await nominaService.registrarEmpleado({
-            sucursalId: datos.sucursalId,
-            usuarioId: datos.usuarioId ?? null,
-            nombre: datos.nombre,
-            documento: datos.documento,
-            telefono: datos.telefono ?? null,
-            correo: datos.correo ?? null,
-            cargo: datos.cargo,
-            fechaContratacion: datos.fechaContratacion,
-            salarioBase: datos.salarioBase
+            ...datos,
+            sucursalId: sucursal.sucursal_id
         });
+
         return res.status(201).json({
             ok: true,
             mensaje: 'Empleado registrado correctamente.',
@@ -90,12 +101,11 @@ const registrarEmpleado = async (req, res) => {
     }
 };
 
-
-
-// 2. OBTENER EMPLEADOS DE UNA SUCURSAL
+// 2. OBTENER EMPLEADOS DE LA SUCURSAL SELECCIONADA
 const obtenerEmpleados = async (req, res) => {
     try {
         const { sucursalId } = req.params;
+
         if (!esIdValido(sucursalId)) {
             return res.status(400).json({
                 ok: false,
@@ -103,9 +113,19 @@ const obtenerEmpleados = async (req, res) => {
             });
         }
 
+        const sucursal = await obtenerContextoSucursal(req);
+
+        if (Number(sucursalId) !== Number(sucursal.sucursal_id)) {
+            return res.status(403).json({
+                ok: false,
+                mensaje: 'No puedes consultar empleados de otra sucursal.'
+            });
+        }
+
         const empleados = await nominaService.obtenerEmpleados(
-            sucursalId
+            sucursal.sucursal_id
         );
+
         return res.status(200).json({
             ok: true,
             total: empleados.length,
@@ -117,9 +137,11 @@ const obtenerEmpleados = async (req, res) => {
     }
 };
 
+// 3. OBTENER PLANILLAS
 const obtenerPlanillas = async (req, res) => {
     try {
         const { sucursalId } = req.params;
+
         if (!esIdValido(sucursalId)) {
             return res.status(400).json({
                 ok: false,
@@ -127,31 +149,43 @@ const obtenerPlanillas = async (req, res) => {
             });
         }
 
-        const sucursalUsuario = await obtenerSucursalUsuario(pool, req.usuario.id);
-        if (String(sucursalUsuario.sucursal_id) !== String(sucursalId)) {
+        const sucursal = await obtenerContextoSucursal(req);
+
+        if (Number(sucursalId) !== Number(sucursal.sucursal_id)) {
             return res.status(403).json({
                 ok: false,
                 mensaje: 'No puedes consultar planillas de otra sucursal.'
             });
         }
 
-        const planillas = await nominaService.obtenerPlanillas(sucursalId);
+        const planillas = await nominaService.obtenerPlanillas(
+            sucursal.sucursal_id
+        );
+
         return res.status(200).json({
             ok: true,
             total: planillas.length,
             planillas
         });
+
     } catch (error) {
         return manejarError(res, error);
     }
 };
 
-
-// 3. CREAR PLANILLA QUINCENAL
+// 4. CREAR PLANILLA QUINCENAL
 const crearPlanilla = async (req, res) => {
     try {
-        const datos = req.body;
+        const sucursal = await obtenerContextoSucursal(req);
+
+        // Se ignora la sucursal enviada por el cliente.
+        const datos = {
+            ...req.body,
+            sucursalId: sucursal.sucursal_id
+        };
+
         const validacion = validarPlanilla(datos);
+
         if (!validacion.valido) {
             return res.status(400).json({
                 ok: false,
@@ -160,12 +194,10 @@ const crearPlanilla = async (req, res) => {
         }
 
         const planilla = await nominaService.crearPlanilla({
-            nombre: datos.nombre,
-            sucursalId: datos.sucursalId,
-            fechaInicio: datos.fechaInicio,
-            fechaFin: datos.fechaFin,
-            observaciones: datos.observaciones ?? null
+            ...datos,
+            sucursalId: sucursal.sucursal_id
         });
+
         return res.status(201).json({
             ok: true,
             mensaje: 'Planilla creada correctamente.',
@@ -177,20 +209,21 @@ const crearPlanilla = async (req, res) => {
     }
 };
 
-
-// 4. GENERAR DETALLE DE PLANILLA
+// 5. GENERAR DETALLE DE PLANILLA
 const generarDetallePlanilla = async (req, res) => {
     try {
         const { planillaId } = req.params;
         const {
             bonificacionesPorEmpleado = []
         } = req.body || {};
+
         if (!esIdValido(planillaId)) {
             return res.status(400).json({
                 ok: false,
                 mensaje: 'El identificador de la planilla no es válido.'
             });
         }
+
         if (!Array.isArray(bonificacionesPorEmpleado)) {
             return res.status(400).json({
                 ok: false,
@@ -198,10 +231,14 @@ const generarDetallePlanilla = async (req, res) => {
             });
         }
 
+        const sucursal = await obtenerContextoSucursal(req);
+
         const detalles = await nominaService.generarDetallePlanilla({
             planillaId,
+            sucursalId: sucursal.sucursal_id,
             bonificacionesPorEmpleado
         });
+
         return res.status(200).json({
             ok: true,
             mensaje: 'Detalle de planilla generado correctamente.',
@@ -213,12 +250,11 @@ const generarDetallePlanilla = async (req, res) => {
     }
 };
 
-
-
-// 5. CONSULTAR PLANILLA
+// 6. CONSULTAR PLANILLA
 const obtenerPlanilla = async (req, res) => {
     try {
         const { planillaId } = req.params;
+
         if (!esIdValido(planillaId)) {
             return res.status(400).json({
                 ok: false,
@@ -226,9 +262,13 @@ const obtenerPlanilla = async (req, res) => {
             });
         }
 
+        const sucursal = await obtenerContextoSucursal(req);
+
         const planilla = await nominaService.obtenerPlanilla(
-            planillaId
+            planillaId,
+            sucursal.sucursal_id
         );
+
         return res.status(200).json({
             ok: true,
             planilla
@@ -239,12 +279,11 @@ const obtenerPlanilla = async (req, res) => {
     }
 };
 
-
-
-// 6. PROCESAR PLANILLA
+// 7. PROCESAR PLANILLA
 const procesarPlanilla = async (req, res) => {
     try {
         const { planillaId } = req.params;
+
         if (!esIdValido(planillaId)) {
             return res.status(400).json({
                 ok: false,
@@ -252,9 +291,13 @@ const procesarPlanilla = async (req, res) => {
             });
         }
 
+        const sucursal = await obtenerContextoSucursal(req);
+
         const resultado = await nominaService.procesarPlanilla(
-            planillaId
+            planillaId,
+            sucursal.sucursal_id
         );
+
         return res.status(200).json({
             ok: true,
             mensaje: 'Planilla procesada correctamente.',
@@ -266,12 +309,11 @@ const procesarPlanilla = async (req, res) => {
     }
 };
 
-
-
-// 7. MARCAR PLANILLA COMO PAGADA
+// 8. MARCAR PLANILLA COMO PAGADA
 const marcarPlanillaPagada = async (req, res) => {
     try {
         const { planillaId } = req.params;
+
         if (!esIdValido(planillaId)) {
             return res.status(400).json({
                 ok: false,
@@ -279,9 +321,13 @@ const marcarPlanillaPagada = async (req, res) => {
             });
         }
 
+        const sucursal = await obtenerContextoSucursal(req);
+
         const resultado = await nominaService.marcarPlanillaPagada(
-            planillaId
+            planillaId,
+            sucursal.sucursal_id
         );
+
         return res.status(200).json({
             ok: true,
             mensaje: 'Planilla marcada como pagada correctamente.',
@@ -293,8 +339,6 @@ const marcarPlanillaPagada = async (req, res) => {
     }
 };
 
-
-// EXPORTACIONES
 module.exports = {
     registrarEmpleado,
     obtenerEmpleados,

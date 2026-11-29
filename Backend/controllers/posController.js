@@ -1,4 +1,8 @@
+
 const pool = require('../../DB/db');
+const {
+  obtenerSucursalSeleccionada
+} = require('../services/contextoService');
 
 // =========================================================
 // 1. OBTENER PRODUCTOS
@@ -18,6 +22,7 @@ const obtenerProductos = async (req, res) => {
     `;
 
     const result = await pool.query(query);
+
     return res.status(200).json({
       ok: true,
       productos: result.rows
@@ -25,6 +30,7 @@ const obtenerProductos = async (req, res) => {
 
   } catch (error) {
     console.error('Error al cargar productos:', error);
+
     return res.status(500).json({
       ok: false,
       mensaje: 'Error al cargar los productos'
@@ -36,6 +42,7 @@ const obtenerProductos = async (req, res) => {
 // =========================================================
 // 2. CREAR PEDIDO SIN REGISTRAR EL PAGO
 // =========================================================
+
 const crearPedido = async (req, res) => {
   const {
     detalles,
@@ -46,12 +53,14 @@ const crearPedido = async (req, res) => {
   // -------------------------------------------------------
   // VALIDAR DETALLES
   // -------------------------------------------------------
+
   if (!Array.isArray(detalles) || detalles.length === 0) {
     return res.status(400).json({
       ok: false,
       mensaje: 'El pedido debe contener productos'
     });
   }
+
   if (detalles.length > 100) {
     return res.status(400).json({
       ok: false,
@@ -64,9 +73,11 @@ const crearPedido = async (req, res) => {
   // -------------------------------------------------------
 
   const tipo = String(tipoDocumento).trim().toUpperCase();
+
   const documento = tipo === 'FACTURA'
     ? 'CONSUMIDOR_FINAL'
     : tipo;
+
   if (!['CONSUMIDOR_FINAL', 'CCF'].includes(documento)) {
     return res.status(400).json({
       ok: false,
@@ -77,10 +88,12 @@ const crearPedido = async (req, res) => {
   // -------------------------------------------------------
   // VALIDAR CLIENTE
   // -------------------------------------------------------
-  let clienteIdValidado = null;
-  if (clienteId !== null && clienteId !== '') {
 
+  let clienteIdValidado = null;
+
+  if (clienteId !== null && clienteId !== '') {
     const id = Number(clienteId);
+
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
         ok: false,
@@ -90,6 +103,7 @@ const crearPedido = async (req, res) => {
 
     clienteIdValidado = id;
   }
+
   if (documento === 'CCF' && clienteIdValidado === null) {
     return res.status(400).json({
       ok: false,
@@ -100,7 +114,9 @@ const crearPedido = async (req, res) => {
   // -------------------------------------------------------
   // AGRUPAR PRODUCTOS REPETIDOS
   // -------------------------------------------------------
+
   const cantidades = new Map();
+
   for (const item of detalles) {
     if (!item || typeof item !== 'object') {
       return res.status(400).json({
@@ -111,6 +127,7 @@ const crearPedido = async (req, res) => {
 
     const productoId = Number(item.producto_id);
     const cantidad = Number(item.cantidad);
+
     if (
       !Number.isSafeInteger(productoId) ||
       productoId <= 0 ||
@@ -126,6 +143,7 @@ const crearPedido = async (req, res) => {
 
     const acumulado =
       (cantidades.get(productoId) || 0) + cantidad;
+
     if (acumulado > 1000) {
       return res.status(400).json({
         ok: false,
@@ -139,11 +157,17 @@ const crearPedido = async (req, res) => {
   // -------------------------------------------------------
   // INICIAR TRANSACCIÓN
   // -------------------------------------------------------
+
   let client;
+
   try {
     client = await pool.connect();
+
     await client.query('BEGIN');
+
     const usuarioId = req.usuario?.id;
+    const sucursalToken = Number(req.usuario?.sucursal_id);
+
     if (!usuarioId) {
       throw Object.assign(
         new Error('Usuario no autenticado'),
@@ -151,26 +175,34 @@ const crearPedido = async (req, res) => {
       );
     }
 
+    if (
+      !Number.isSafeInteger(sucursalToken) ||
+      sucursalToken <= 0
+    ) {
+      throw Object.assign(
+        new Error('La sucursal de la sesión no es válida'),
+        { status: 403 }
+      );
+    }
+
     // -----------------------------------------------------
-    // VALIDAR USUARIO, SUCURSAL Y ROL
+    // VALIDAR USUARIO Y ROL
     // -----------------------------------------------------
+
     const usuario = await client.query(
       `SELECT
           u.usuario_id,
-          u.sucursal_id,
           r.nombre AS rol
        FROM core.usuarios u
-       INNER JOIN core.sucursales s
-         ON s.sucursal_id = u.sucursal_id
        INNER JOIN core.roles r
          ON r.rol_id = u.rol_id
        WHERE u.usuario_id = $1
          AND u.activo = TRUE
-         AND s.activo = TRUE
          AND r.activo = TRUE
        FOR SHARE OF u`,
       [usuarioId]
     );
+
     if (usuario.rowCount === 0) {
       throw Object.assign(
         new Error('Usuario no autorizado o inactivo'),
@@ -178,10 +210,10 @@ const crearPedido = async (req, res) => {
       );
     }
 
-    const sucursalId = usuario.rows[0].sucursal_id;
     const rol = String(usuario.rows[0].rol)
       .trim()
       .toUpperCase();
+
     if (!['ADMINISTRADOR', 'GERENTE', 'CAJERO'].includes(rol)) {
       throw Object.assign(
         new Error('No tienes permisos para registrar pedidos'),
@@ -190,8 +222,24 @@ const crearPedido = async (req, res) => {
     }
 
     // -----------------------------------------------------
+    // VALIDAR SUCURSAL SELECCIONADA EN EL TOKEN
+    // -----------------------------------------------------
+
+    const sucursalSeleccionada =
+      await obtenerSucursalSeleccionada(
+        client,
+        usuarioId,
+        sucursalToken
+      );
+
+    const sucursalId = Number(
+      sucursalSeleccionada.sucursal_id
+    );
+
+    // -----------------------------------------------------
     // COMPROBAR TURNO DEL CAJERO AUTENTICADO
     // -----------------------------------------------------
+
     const turno = await client.query(
       `SELECT
           t.turno_id,
@@ -211,6 +259,7 @@ const crearPedido = async (req, res) => {
        FOR UPDATE OF t`,
       [sucursalId, usuarioId]
     );
+
     if (turno.rowCount === 0) {
       throw Object.assign(
         new Error(
@@ -219,11 +268,13 @@ const crearPedido = async (req, res) => {
         { status: 409 }
       );
     }
+
     const turnoId = turno.rows[0].turno_id;
 
     // -----------------------------------------------------
     // OBTENER PRODUCTOS Y PRECIOS REALES
     // -----------------------------------------------------
+
     const productos = await client.query(
       `SELECT
           producto_id,
@@ -236,19 +287,23 @@ const crearPedido = async (req, res) => {
        ORDER BY producto_id`,
       [[...cantidades.keys()]]
     );
+
     if (productos.rowCount !== cantidades.size) {
       throw Object.assign(
         new Error('Hay productos inexistentes o inactivos'),
         { status: 400 }
       );
     }
+
     const lineas = productos.rows.map(producto => {
       const cantidad = cantidades.get(
         Number(producto.producto_id)
       );
+
       const tipoProducto = String(producto.tipo_producto)
         .trim()
         .toUpperCase();
+
       if (!['DIRECTO', 'ELABORADO'].includes(tipoProducto)) {
         throw Object.assign(
           new Error(
@@ -261,6 +316,7 @@ const crearPedido = async (req, res) => {
       const centavos = Math.round(
         Number(producto.precio_venta) * 100
       );
+
       if (
         !Number.isSafeInteger(centavos) ||
         centavos <= 0
@@ -272,6 +328,7 @@ const crearPedido = async (req, res) => {
           { status: 400 }
         );
       }
+
       return {
         ...producto,
         tipo_producto: tipoProducto,
@@ -283,11 +340,13 @@ const crearPedido = async (req, res) => {
     // -----------------------------------------------------
     // CALCULAR SUBTOTAL E IVA
     // -----------------------------------------------------
+
     const subtotalCentavos = lineas.reduce(
       (total, producto) =>
         total + producto.centavos * producto.cantidad,
       0
     );
+
     if (
       !Number.isSafeInteger(subtotalCentavos) ||
       subtotalCentavos <= 0
@@ -303,6 +362,7 @@ const crearPedido = async (req, res) => {
     );
 
     const totalCentavos = subtotalCentavos + ivaCentavos;
+
     if (!Number.isSafeInteger(totalCentavos)) {
       throw Object.assign(
         new Error('Total de venta inválido'),
@@ -317,7 +377,9 @@ const crearPedido = async (req, res) => {
     // -----------------------------------------------------
     // VALIDAR CLIENTE
     // -----------------------------------------------------
+
     let cliente = null;
+
     if (clienteIdValidado !== null) {
       const resultado = await client.query(
         `SELECT
@@ -331,18 +393,21 @@ const crearPedido = async (req, res) => {
            AND activo = TRUE`,
         [clienteIdValidado]
       );
+
       if (resultado.rowCount === 0) {
         throw Object.assign(
           new Error('Cliente no encontrado o inactivo'),
           { status: 400 }
         );
       }
+
       cliente = resultado.rows[0];
     }
 
     // -----------------------------------------------------
     // BLOQUEAR SUCURSAL PARA GENERAR CORRELATIVO
     // -----------------------------------------------------
+
     await client.query(
       `SELECT sucursal_id
        FROM core.sucursales
@@ -354,6 +419,7 @@ const crearPedido = async (req, res) => {
     // -----------------------------------------------------
     // REGISTRAR VENTA PENDIENTE
     // -----------------------------------------------------
+
     const ventaResult = await client.query(
       `INSERT INTO core.ventas (
           turno_id,
@@ -384,11 +450,13 @@ const crearPedido = async (req, res) => {
         total
       ]
     );
+
     const ventaId = ventaResult.rows[0].venta_id;
 
     // -----------------------------------------------------
     // REGISTRAR DETALLES DE LA VENTA
     // -----------------------------------------------------
+
     for (const producto of lineas) {
       const subtotalLinea = (
         producto.centavos * producto.cantidad / 100
@@ -416,9 +484,11 @@ const crearPedido = async (req, res) => {
     // -----------------------------------------------------
     // GENERAR CORRELATIVO DE FACTURA
     // -----------------------------------------------------
+
     const serie = documento === 'CCF'
       ? `CCF-${sucursalId}`
       : `CF-${sucursalId}`;
+
     const correlativoResult = await client.query(
       `SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente
        FROM core.facturas
@@ -431,11 +501,13 @@ const crearPedido = async (req, res) => {
         serie
       ]
     );
+
     const numero = correlativoResult.rows[0].siguiente;
 
     // -----------------------------------------------------
     // REGISTRAR FACTURA
     // -----------------------------------------------------
+
     const facturaResult = await client.query(
       `INSERT INTO core.facturas (
           venta_id,
@@ -478,7 +550,9 @@ const crearPedido = async (req, res) => {
     // -----------------------------------------------------
     // CONFIRMAR TRANSACCIÓN
     // -----------------------------------------------------
+
     await client.query('COMMIT');
+
     return res.status(201).json({
       ok: true,
       mensaje: 'Pedido registrado. Pendiente de pago.',
@@ -488,6 +562,7 @@ const crearPedido = async (req, res) => {
       estado_financiero: 'PENDIENTE',
       estado_pedido: 'PENDIENTE_PAGO',
       factura_id: facturaResult.rows[0].factura_id,
+
       productos: lineas.map(producto => ({
         producto_id: producto.producto_id,
         nombre: producto.nombre,
@@ -510,7 +585,9 @@ const crearPedido = async (req, res) => {
     if (client) {
       await client.query('ROLLBACK').catch(() => {});
     }
+
     console.error('Error al crear pedido:', error);
+
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -529,6 +606,7 @@ const crearPedido = async (req, res) => {
 // =========================================================
 // EXPORTAR CONTROLADORES
 // =========================================================
+
 module.exports = {
   obtenerProductos,
   crearPedido

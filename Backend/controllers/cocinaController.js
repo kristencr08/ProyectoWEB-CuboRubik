@@ -1,3 +1,4 @@
+
 const {
   obtenerPedidosCocina,
   iniciarPreparacion,
@@ -9,7 +10,14 @@ const {
 // =========================================================
 const listarPedidosCocina = async (req, res) => {
   try {
-    const pedidos = await obtenerPedidosCocina();
+    const usuarioId = req.usuario.id;
+    const sucursalId = req.usuario.sucursal_id;
+
+    const pedidos = await obtenerPedidosCocina(
+      usuarioId,
+      sucursalId
+    );
+
     return res.status(200).json({
       ok: true,
       cantidad: pedidos.length,
@@ -18,13 +26,15 @@ const listarPedidosCocina = async (req, res) => {
 
   } catch (error) {
     console.error('Error al consultar pedidos de cocina:', error);
-    return res.status(500).json({
+
+    return res.status(error.status || 500).json({
       ok: false,
-      mensaje: 'Error al consultar los pedidos de cocina.'
+      mensaje: error.status
+        ? error.message
+        : 'Error al consultar los pedidos de cocina.'
     });
   }
 };
-
 
 // =========================================================
 // 2. INICIAR PREPARACION
@@ -33,10 +43,9 @@ const comenzarPreparacion = async (req, res) => {
   try {
     const ventaId = Number(req.params.ventaId);
     const usuarioId = req.usuario.id;
-    if (
-      !Number.isSafeInteger(ventaId) ||
-      ventaId <= 0
-    ) {
+    const sucursalId = req.usuario.sucursal_id;
+
+    if (!Number.isSafeInteger(ventaId) || ventaId <= 0) {
       return res.status(400).json({
         ok: false,
         mensaje: 'Identificador de pedido inválido.'
@@ -45,8 +54,10 @@ const comenzarPreparacion = async (req, res) => {
 
     const resultado = await iniciarPreparacion(
       ventaId,
-      usuarioId
+      usuarioId,
+      sucursalId
     );
+
     return res.status(200).json({
       ok: true,
       mensaje: 'Preparación iniciada correctamente.',
@@ -55,6 +66,7 @@ const comenzarPreparacion = async (req, res) => {
 
   } catch (error) {
     console.error('Error al iniciar preparación:', error);
+
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -64,19 +76,16 @@ const comenzarPreparacion = async (req, res) => {
   }
 };
 
-
 // =========================================================
 // 3. MARCAR PEDIDO LISTO
 // =========================================================
-
 const finalizarPreparacion = async (req, res) => {
   try {
     const ventaId = Number(req.params.ventaId);
     const usuarioId = req.usuario.id;
-    if (
-      !Number.isSafeInteger(ventaId) ||
-      ventaId <= 0
-    ) {
+    const sucursalId = req.usuario.sucursal_id;
+
+    if (!Number.isSafeInteger(ventaId) || ventaId <= 0) {
       return res.status(400).json({
         ok: false,
         mensaje: 'Identificador de pedido inválido.'
@@ -85,8 +94,10 @@ const finalizarPreparacion = async (req, res) => {
 
     const resultado = await marcarPedidoListo(
       ventaId,
-      usuarioId
+      usuarioId,
+      sucursalId
     );
+
     return res.status(200).json({
       ok: true,
       mensaje: 'Pedido marcado como listo para entrega.',
@@ -95,6 +106,7 @@ const finalizarPreparacion = async (req, res) => {
 
   } catch (error) {
     console.error('Error al finalizar preparación:', error);
+
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -103,7 +115,6 @@ const finalizarPreparacion = async (req, res) => {
     });
   }
 };
-
 
 // =========================================================
 // EXPORTAR CONTROLADORES

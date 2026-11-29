@@ -1,4 +1,6 @@
+
 const pool = require('../../DB/db');
+const { obtenerSucursalSeleccionada } = require('./contextoService');
 
 // =========================================================
 // UTILIDAD PARA ERRORES CONTROLADOS
@@ -9,11 +11,12 @@ const crearError = (mensaje, status = 400) => {
   return error;
 };
 
-
 // =========================================================
 // 1. CONSULTAR PEDIDOS PENDIENTES DE PREPARACION
 // =========================================================
-const obtenerPedidosCocina = async () => {
+const obtenerPedidosCocina = async (usuarioId, sucursalId) => {
+  await obtenerSucursalSeleccionada(pool, usuarioId, sucursalId);
+
   const resultado = await pool.query(
     `SELECT
         v.venta_id,
@@ -36,11 +39,16 @@ const obtenerPedidosCocina = async () => {
           '[]'::json
         ) AS detalles
      FROM core.ventas v
+     INNER JOIN core.turnos_caja t
+       ON t.turno_id = v.turno_id
+     INNER JOIN core.cajas c
+       ON c.caja_id = t.caja_id
      INNER JOIN core.detalle_ventas dv
        ON dv.venta_id = v.venta_id
      INNER JOIN core.productos p
        ON p.producto_id = dv.producto_id
-     WHERE v.estado = 'PAGADA'
+     WHERE c.sucursal_id = $1
+       AND v.estado = 'PAGADA'
        AND v.estado_pedido IN (
          'PENDIENTE_PREPARACION',
          'EN_PREPARACION'
@@ -54,45 +62,54 @@ const obtenerPedidosCocina = async () => {
         v.estado,
         v.estado_pedido,
         v.fecha_inicio_preparacion
-
-     ORDER BY v.fecha ASC`
+     ORDER BY v.fecha ASC`,
+    [sucursalId]
   );
+
   return resultado.rows;
 };
-
 
 // =========================================================
 // 2. INICIAR PREPARACION
 // =========================================================
-const iniciarPreparacion = async (ventaId, usuarioId) => {
+const iniciarPreparacion = async (ventaId, usuarioId, sucursalId) => {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
 
-    // -----------------------------------------------------
-    // BLOQUEAR VENTA
-    // -----------------------------------------------------
+    await obtenerSucursalSeleccionada(client, usuarioId, sucursalId);
+
+    // BLOQUEAR VENTA Y COMPROBAR SU SUCURSAL
     const venta = await client.query(
       `SELECT
-          venta_id,
-          estado,
-          estado_pedido
-       FROM core.ventas
-       WHERE venta_id = $1
-       FOR UPDATE`,
-      [ventaId]
+          v.venta_id,
+          v.estado,
+          v.estado_pedido
+       FROM core.ventas v
+       INNER JOIN core.turnos_caja t
+         ON t.turno_id = v.turno_id
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE v.venta_id = $1
+         AND c.sucursal_id = $2
+       FOR UPDATE OF v`,
+      [ventaId, sucursalId]
     );
+
     if (venta.rowCount === 0) {
-      throw crearError('El pedido no existe.', 404);
+      throw crearError('El pedido no existe en la sucursal seleccionada.', 404);
     }
 
     const datos = venta.rows[0];
+
     if (datos.estado !== 'PAGADA') {
       throw crearError(
         'No se puede preparar un pedido que no esté pagado.',
         409
       );
     }
+
     if (datos.estado_pedido !== 'PENDIENTE_PREPARACION') {
       throw crearError(
         'El pedido no está pendiente de preparación.',
@@ -100,9 +117,7 @@ const iniciarPreparacion = async (ventaId, usuarioId) => {
       );
     }
 
-    // -----------------------------------------------------
-    // COMPROBAR QUE EXISTA AL MENOS UN PRODUCTO ELABORADO
-    // -----------------------------------------------------
+    // COMPROBAR PRODUCTOS ELABORADOS
     const productos = await client.query(
       `SELECT COUNT(*)::INTEGER AS cantidad
        FROM core.detalle_ventas dv
@@ -112,6 +127,7 @@ const iniciarPreparacion = async (ventaId, usuarioId) => {
          AND p.tipo_producto = 'ELABORADO'`,
       [ventaId]
     );
+
     if (productos.rows[0].cantidad === 0) {
       throw crearError(
         'El pedido no contiene productos que requieran preparación.',
@@ -119,32 +135,40 @@ const iniciarPreparacion = async (ventaId, usuarioId) => {
       );
     }
 
-    // -----------------------------------------------------
     // REGISTRAR INICIO
-    // -----------------------------------------------------
     const actualizado = await client.query(
-      `UPDATE core.ventas
+      `UPDATE core.ventas v
        SET
           estado_pedido = 'EN_PREPARACION',
           usuario_preparacion_id = $1,
           fecha_inicio_preparacion = CURRENT_TIMESTAMP,
           fecha_listo = NULL
-       WHERE venta_id = $2
-         AND estado = 'PAGADA'
-         AND estado_pedido = 'PENDIENTE_PREPARACION'
+       WHERE v.venta_id = $2
+         AND v.estado = 'PAGADA'
+         AND v.estado_pedido = 'PENDIENTE_PREPARACION'
+         AND EXISTS (
+           SELECT 1
+           FROM core.turnos_caja t
+           INNER JOIN core.cajas c
+             ON c.caja_id = t.caja_id
+           WHERE t.turno_id = v.turno_id
+             AND c.sucursal_id = $3
+         )
        RETURNING
-          venta_id,
-          estado_pedido,
-          usuario_preparacion_id,
-          fecha_inicio_preparacion`,
-      [usuarioId, ventaId]
+          v.venta_id,
+          v.estado_pedido,
+          v.usuario_preparacion_id,
+          v.fecha_inicio_preparacion`,
+      [usuarioId, ventaId, sucursalId]
     );
+
     if (actualizado.rowCount !== 1) {
       throw crearError(
         'No fue posible iniciar la preparación.',
         409
       );
     }
+
     await client.query('COMMIT');
     return actualizado.rows[0];
 
@@ -157,40 +181,48 @@ const iniciarPreparacion = async (ventaId, usuarioId) => {
   }
 };
 
-
 // =========================================================
 // 3. MARCAR PEDIDO COMO LISTO
 // =========================================================
-const marcarPedidoListo = async (ventaId, usuarioId) => {
+const marcarPedidoListo = async (ventaId, usuarioId, sucursalId) => {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
 
-    // -----------------------------------------------------
-    // BLOQUEAR VENTA
-    // -----------------------------------------------------
+    await obtenerSucursalSeleccionada(client, usuarioId, sucursalId);
+
+    // BLOQUEAR VENTA Y COMPROBAR SU SUCURSAL
     const venta = await client.query(
       `SELECT
-          venta_id,
-          estado,
-          estado_pedido,
-          usuario_preparacion_id
-       FROM core.ventas
-       WHERE venta_id = $1
-       FOR UPDATE`,
-      [ventaId]
+          v.venta_id,
+          v.estado,
+          v.estado_pedido,
+          v.usuario_preparacion_id
+       FROM core.ventas v
+       INNER JOIN core.turnos_caja t
+         ON t.turno_id = v.turno_id
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
+       WHERE v.venta_id = $1
+         AND c.sucursal_id = $2
+       FOR UPDATE OF v`,
+      [ventaId, sucursalId]
     );
+
     if (venta.rowCount === 0) {
-      throw crearError('El pedido no existe.', 404);
+      throw crearError('El pedido no existe en la sucursal seleccionada.', 404);
     }
 
     const datos = venta.rows[0];
+
     if (datos.estado !== 'PAGADA') {
       throw crearError(
         'No se puede finalizar un pedido que no está pagado.',
         409
       );
     }
+
     if (datos.estado_pedido !== 'EN_PREPARACION') {
       throw crearError(
         'El pedido no está actualmente en preparación.',
@@ -198,43 +230,47 @@ const marcarPedidoListo = async (ventaId, usuarioId) => {
       );
     }
 
-    // -----------------------------------------------------
     // VALIDAR RESPONSABLE DE PREPARACION
-    // -----------------------------------------------------
-    if (
-      String(datos.usuario_preparacion_id) !== String(usuarioId)
-    ) {
+    if (String(datos.usuario_preparacion_id) !== String(usuarioId)) {
       throw crearError(
         'Solo el cocinero que inició la preparación puede finalizarla.',
         403
       );
     }
 
-    // -----------------------------------------------------
-    // MARCAR COMO LISTO
-    // -----------------------------------------------------
+    // MARCAR PEDIDO COMO LISTO
     const actualizado = await client.query(
-      `UPDATE core.ventas
+      `UPDATE core.ventas v
        SET
           estado_pedido = 'LISTO_PARA_ENTREGA',
           fecha_listo = CURRENT_TIMESTAMP
-       WHERE venta_id = $1
-         AND estado = 'PAGADA'
-         AND estado_pedido = 'EN_PREPARACION'
+       WHERE v.venta_id = $1
+         AND v.estado = 'PAGADA'
+         AND v.estado_pedido = 'EN_PREPARACION'
+         AND EXISTS (
+           SELECT 1
+           FROM core.turnos_caja t
+           INNER JOIN core.cajas c
+             ON c.caja_id = t.caja_id
+           WHERE t.turno_id = v.turno_id
+             AND c.sucursal_id = $2
+         )
        RETURNING
-          venta_id,
-          estado_pedido,
-          usuario_preparacion_id,
-          fecha_inicio_preparacion,
-          fecha_listo`,
-      [ventaId]
+          v.venta_id,
+          v.estado_pedido,
+          v.usuario_preparacion_id,
+          v.fecha_inicio_preparacion,
+          v.fecha_listo`,
+      [ventaId, sucursalId]
     );
+
     if (actualizado.rowCount !== 1) {
       throw crearError(
         'No fue posible finalizar la preparación.',
         409
       );
     }
+
     await client.query('COMMIT');
     return actualizado.rows[0];
 
@@ -246,7 +282,6 @@ const marcarPedidoListo = async (ventaId, usuarioId) => {
     client.release();
   }
 };
-
 
 // =========================================================
 // EXPORTAR SERVICIOS

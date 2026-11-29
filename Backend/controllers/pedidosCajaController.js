@@ -1,3 +1,4 @@
+
 const {
   obtenerPedidosPendientesPago,
   registrarPagoPedido,
@@ -11,8 +12,11 @@ const {
 const listarPedidosPendientesPago = async (req, res) => {
   try {
     const usuarioId = req.usuario.id;
+    const sucursalId = req.usuario.sucursal_id;
+
     const pedidos = await obtenerPedidosPendientesPago(
-      usuarioId
+      usuarioId,
+      sucursalId
     );
 
     return res.status(200).json({
@@ -26,6 +30,7 @@ const listarPedidosPendientesPago = async (req, res) => {
       'Error al consultar pedidos pendientes de pago:',
       error
     );
+
     return res.status(500).json({
       ok: false,
       mensaje: 'Error al consultar los pedidos pendientes de pago.'
@@ -33,24 +38,23 @@ const listarPedidosPendientesPago = async (req, res) => {
   }
 };
 
-
 // =========================================================
 // 2. REGISTRAR PAGO DE UN PEDIDO
 // =========================================================
 const pagarPedido = async (req, res) => {
   try {
     const usuarioId = req.usuario.id;
+    const sucursalId = req.usuario.sucursal_id;
     const ventaId = Number(req.params.ventaId);
+
     const metodoPago = String(
       req.body.metodoPago || ''
     ).trim().toUpperCase();
+
     const referencia = req.body.referencia == null
       ? null
       : String(req.body.referencia).trim();
 
-    // -----------------------------------------------------
-    // VALIDAR IDENTIFICADOR
-    // -----------------------------------------------------
     if (
       !Number.isSafeInteger(ventaId) ||
       ventaId <= 0
@@ -61,15 +65,13 @@ const pagarPedido = async (req, res) => {
       });
     }
 
-    // -----------------------------------------------------
-    // VALIDAR MÉTODO
-    // -----------------------------------------------------
     const metodosPermitidos = [
       'EFECTIVO',
       'TARJETA',
       'BITCOIN',
       'CHIVO_WALLET'
     ];
+
     if (!metodosPermitidos.includes(metodoPago)) {
       return res.status(400).json({
         ok: false,
@@ -77,9 +79,6 @@ const pagarPedido = async (req, res) => {
       });
     }
 
-    // -----------------------------------------------------
-    // VALIDAR REFERENCIA
-    // -----------------------------------------------------
     if (
       referencia !== null &&
       referencia.length > 100
@@ -90,15 +89,14 @@ const pagarPedido = async (req, res) => {
       });
     }
 
-    // -----------------------------------------------------
-    // REGISTRAR PAGO
-    // -----------------------------------------------------
     const resultado = await registrarPagoPedido({
       ventaId,
       usuarioId,
+      sucursalId,
       metodoPago,
       referencia
     });
+
     return res.status(200).json({
       ok: true,
       mensaje: 'Pago registrado y pedido confirmado correctamente.',
@@ -113,6 +111,7 @@ const pagarPedido = async (req, res) => {
       'Error al registrar pago del pedido:',
       error
     );
+
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -122,16 +121,19 @@ const pagarPedido = async (req, res) => {
   }
 };
 
-
 // =========================================================
 // 3. CONSULTAR PEDIDOS LISTOS PARA ENTREGA
 // =========================================================
 const listarPedidosListosEntrega = async (req, res) => {
   try {
     const usuarioId = req.usuario.id;
+    const sucursalId = req.usuario.sucursal_id;
+
     const pedidos = await obtenerPedidosListosEntrega(
-      usuarioId
+      usuarioId,
+      sucursalId
     );
+
     return res.status(200).json({
       ok: true,
       cantidad: pedidos.length,
@@ -139,14 +141,17 @@ const listarPedidosListosEntrega = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Error al consultar pedidos listos:', error);
+    console.error(
+      'Error al consultar pedidos listos:',
+      error
+    );
+
     return res.status(500).json({
       ok: false,
       mensaje: 'Error al consultar pedidos listos para entrega.'
     });
   }
 };
-
 
 // =========================================================
 // 4. CONFIRMAR ENTREGA
@@ -155,6 +160,8 @@ const entregarPedido = async (req, res) => {
   try {
     const ventaId = Number(req.params.ventaId);
     const usuarioId = req.usuario.id;
+    const sucursalId = req.usuario.sucursal_id;
+
     if (
       !Number.isSafeInteger(ventaId) ||
       ventaId <= 0
@@ -164,10 +171,13 @@ const entregarPedido = async (req, res) => {
         mensaje: 'Identificador de pedido inválido.'
       });
     }
+
     const resultado = await confirmarEntregaPedido({
       ventaId,
-      usuarioId
+      usuarioId,
+      sucursalId
     });
+
     return res.status(200).json({
       ok: true,
       mensaje: 'Entrega confirmada correctamente.',
@@ -175,7 +185,11 @@ const entregarPedido = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Error al confirmar entrega:', error);
+    console.error(
+      'Error al confirmar entrega:',
+      error
+    );
+
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -184,9 +198,6 @@ const entregarPedido = async (req, res) => {
     });
   }
 };
-
-
-
 
 // =========================================================
 // EXPORTAR CONTROLADORES
