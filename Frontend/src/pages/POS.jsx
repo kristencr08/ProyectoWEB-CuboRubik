@@ -6,6 +6,7 @@ import {
 import { api } from '../api/client'
 import { money, nombreDocumento } from '../utils/formato'
 import { soloDocumento, soloTelefono, validarCliente } from '../utils/validaciones'
+import { imagenDeProducto } from '../utils/imagenesProductos'
 
 
 const IVA = 0.13 // Solo para mostrar el total estimado; el backend calcula el valor real.
@@ -186,7 +187,23 @@ export default function POS() {
           <Row className="g-3">
             {visibles.map((p) => (
               <Col key={p.producto_id} xs="6" md="4" xl="3">
-                <Card className="producto-card h-100 border-0 shadow-sm" onClick={() => agregar(p)}>
+                <Card className="producto-card h-100 border-0 shadow-sm overflow-hidden" onClick={() => agregar(p)}>
+                  {/*Imagen del producto (si no tiene, se muestra un ícono con el mismo tamaño)*/}
+                  {imagenDeProducto(p.codigo) ? (
+                    <img
+                      src={imagenDeProducto(p.codigo)}
+                      alt={p.nombre}
+                      loading="lazy"
+                      style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <div
+                      className="d-flex align-items-center justify-content-center bg-light text-muted"
+                      style={{ aspectRatio: '4 / 3' }}
+                    >
+                      <i className="bi bi-image fs-1" />
+                    </div>
+                  )}
                   <CardBody>
                     <div className="fw-semibold">{p.nombre}</div>
                     <small className="text-muted">{p.categoria}</small>
