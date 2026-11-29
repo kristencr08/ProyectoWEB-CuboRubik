@@ -1,41 +1,57 @@
 const pool = require('../../DB/db');
-const { descontarStockVenta } =
-  require('../services/inventarioService');
+
+// =========================================================
+// 1. OBTENER PRODUCTOS
+// =========================================================
 
 const obtenerProductos = async (req, res) => {
   try {
     const query = `
-      SELECT p.*, c.nombre AS categoria
+      SELECT
+        p.*,
+        c.nombre AS categoria
       FROM core.productos p
-      LEFT JOIN core.categorias c ON p.categoria_id = c.categoria_id
-      WHERE p.activo = true;
+      LEFT JOIN core.categorias c
+        ON p.categoria_id = c.categoria_id
+      WHERE p.activo = TRUE
+      ORDER BY p.nombre;
     `;
+
     const result = await pool.query(query);
-    return res.status(200).json({ ok: true, productos: result.rows });
+    return res.status(200).json({
+      ok: true,
+      productos: result.rows
+    });
+
   } catch (error) {
-    return res.status(500).json({ ok: false, mensaje: 'Error al cargar los productos' });
+    console.error('Error al cargar productos:', error);
+    return res.status(500).json({
+      ok: false,
+      mensaje: 'Error al cargar los productos'
+    });
   }
 };
 
 
+// =========================================================
+// 2. CREAR PEDIDO SIN REGISTRAR EL PAGO
+// =========================================================
 const crearPedido = async (req, res) => {
-
   const {
     detalles,
     tipoDocumento = 'FACTURA',
-    clienteId = null,
-    metodoPago = 'EFECTIVO'
+    clienteId = null
   } = req.body || {};
 
-  // 1. VALIDAR EL PEDIDO
-
+  // -------------------------------------------------------
+  // VALIDAR DETALLES
+  // -------------------------------------------------------
   if (!Array.isArray(detalles) || detalles.length === 0) {
     return res.status(400).json({
       ok: false,
       mensaje: 'El pedido debe contener productos'
     });
   }
-
   if (detalles.length > 100) {
     return res.status(400).json({
       ok: false,
@@ -43,13 +59,14 @@ const crearPedido = async (req, res) => {
     });
   }
 
-  const tipo = String(tipoDocumento).toUpperCase();
+  // -------------------------------------------------------
+  // VALIDAR DOCUMENTO
+  // -------------------------------------------------------
+
+  const tipo = String(tipoDocumento).trim().toUpperCase();
   const documento = tipo === 'FACTURA'
     ? 'CONSUMIDOR_FINAL'
     : tipo;
-
-  const metodo = String(metodoPago).toUpperCase();
-
   if (!['CONSUMIDOR_FINAL', 'CCF'].includes(documento)) {
     return res.status(400).json({
       ok: false,
@@ -57,37 +74,34 @@ const crearPedido = async (req, res) => {
     });
   }
 
-  if (![
-    'EFECTIVO', 'TARJETA',
-    'BITCOIN', 'CHIVO_WALLET'
-  ].includes(metodo)) {
-    return res.status(400).json({
-      ok: false,
-      mensaje: 'Método de pago no válido'
-    });
-  }
+  // -------------------------------------------------------
+  // VALIDAR CLIENTE
+  // -------------------------------------------------------
+  let clienteIdValidado = null;
+  if (clienteId !== null && clienteId !== '') {
 
-  if (documento === 'CCF' && !clienteId) {
+    const id = Number(clienteId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        ok: false,
+        mensaje: 'Cliente inválido'
+      });
+    }
+
+    clienteIdValidado = id;
+  }
+  if (documento === 'CCF' && clienteIdValidado === null) {
     return res.status(400).json({
       ok: false,
       mensaje: 'El CCF requiere un cliente registrado'
     });
   }
 
-  if (clienteId !== null &&
-      (!Number.isSafeInteger(Number(clienteId)) ||
-       Number(clienteId) <= 0)) {
-    return res.status(400).json({
-      ok: false,
-      mensaje: 'Cliente inválido'
-    });
-  }
-
-  // Agrupar productos repetidos
+  // -------------------------------------------------------
+  // AGRUPAR PRODUCTOS REPETIDOS
+  // -------------------------------------------------------
   const cantidades = new Map();
-
   for (const item of detalles) {
-
     if (!item || typeof item !== 'object') {
       return res.status(400).json({
         ok: false,
@@ -95,12 +109,15 @@ const crearPedido = async (req, res) => {
       });
     }
 
-    const id = Number(item.producto_id);
+    const productoId = Number(item.producto_id);
     const cantidad = Number(item.cantidad);
-
-    if (!Number.isSafeInteger(id) || id <= 0 ||
-        !Number.isSafeInteger(cantidad) ||
-        cantidad <= 0 || cantidad > 1000) {
+    if (
+      !Number.isSafeInteger(productoId) ||
+      productoId <= 0 ||
+      !Number.isSafeInteger(cantidad) ||
+      cantidad <= 0 ||
+      cantidad > 1000
+    ) {
       return res.status(400).json({
         ok: false,
         mensaje: 'Producto o cantidad inválidos'
@@ -108,8 +125,7 @@ const crearPedido = async (req, res) => {
     }
 
     const acumulado =
-      (cantidades.get(id) || 0) + cantidad;
-
+      (cantidades.get(productoId) || 0) + cantidad;
     if (acumulado > 1000) {
       return res.status(400).json({
         ok: false,
@@ -117,75 +133,97 @@ const crearPedido = async (req, res) => {
       });
     }
 
-    cantidades.set(id, acumulado);
+    cantidades.set(productoId, acumulado);
   }
 
-  // 2. INICIAR LA TRANSACCIÓN
+  // -------------------------------------------------------
+  // INICIAR TRANSACCIÓN
+  // -------------------------------------------------------
   let client;
-
   try {
     client = await pool.connect();
     await client.query('BEGIN');
+    const usuarioId = req.usuario?.id;
+    if (!usuarioId) {
+      throw Object.assign(
+        new Error('Usuario no autenticado'),
+        { status: 401 }
+      );
+    }
 
-    const usuarioId = req.usuario.id;
-
-    // Buscar sucursal y rol del usuario
+    // -----------------------------------------------------
+    // VALIDAR USUARIO, SUCURSAL Y ROL
+    // -----------------------------------------------------
     const usuario = await client.query(
-      `SELECT u.sucursal_id, r.nombre AS rol
+      `SELECT
+          u.usuario_id,
+          u.sucursal_id,
+          r.nombre AS rol
        FROM core.usuarios u
-       JOIN core.sucursales s
+       INNER JOIN core.sucursales s
          ON s.sucursal_id = u.sucursal_id
-       JOIN core.roles r
+       INNER JOIN core.roles r
          ON r.rol_id = u.rol_id
        WHERE u.usuario_id = $1
          AND u.activo = TRUE
          AND s.activo = TRUE
-         AND r.activo = TRUE`,
+         AND r.activo = TRUE
+       FOR SHARE OF u`,
       [usuarioId]
     );
-
     if (usuario.rowCount === 0) {
       throw Object.assign(
-        new Error('Usuario no autorizado'),
+        new Error('Usuario no autorizado o inactivo'),
         { status: 403 }
       );
     }
 
     const sucursalId = usuario.rows[0].sucursal_id;
-    const rol = usuario.rows[0].rol.toUpperCase();
-
+    const rol = String(usuario.rows[0].rol)
+      .trim()
+      .toUpperCase();
     if (!['ADMINISTRADOR', 'GERENTE', 'CAJERO'].includes(rol)) {
       throw Object.assign(
-        new Error('No tienes permisos para vender'),
+        new Error('No tienes permisos para registrar pedidos'),
         { status: 403 }
       );
     }
 
-    // 3. COMPROBAR CAJA ABIERTA
+    // -----------------------------------------------------
+    // COMPROBAR TURNO DEL CAJERO AUTENTICADO
+    // -----------------------------------------------------
     const turno = await client.query(
-      `SELECT t.turno_id
+      `SELECT
+          t.turno_id,
+          t.cajero_id,
+          t.estado,
+          c.sucursal_id
        FROM core.turnos_caja t
-       JOIN core.cajas c ON c.caja_id = t.caja_id
+       INNER JOIN core.cajas c
+         ON c.caja_id = t.caja_id
        WHERE c.sucursal_id = $1
          AND c.activo = TRUE
-         AND t.fecha_cierre IS NULL
+         AND t.cajero_id = $2
          AND t.estado = 'ABIERTO'
+         AND t.fecha_cierre IS NULL
        ORDER BY t.fecha_apertura DESC
        LIMIT 1
        FOR UPDATE OF t`,
-      [sucursalId]
+      [sucursalId, usuarioId]
     );
-
     if (turno.rowCount === 0) {
       throw Object.assign(
-        new Error('No hay un turno de caja abierto'),
+        new Error(
+          'No tienes un turno de caja abierto asignado. Solicita la asignación de un turno.'
+        ),
         { status: 409 }
       );
     }
-
     const turnoId = turno.rows[0].turno_id;
 
-    // 4. OBTENER PRODUCTOS Y PRECIOS REALES
+    // -----------------------------------------------------
+    // OBTENER PRODUCTOS Y PRECIOS REALES
+    // -----------------------------------------------------
     const productos = await client.query(
       `SELECT
           producto_id,
@@ -194,184 +232,231 @@ const crearPedido = async (req, res) => {
           precio_venta
        FROM core.productos
        WHERE producto_id = ANY($1::BIGINT[])
-         AND activo = TRUE`,
+         AND activo = TRUE
+       ORDER BY producto_id`,
       [[...cantidades.keys()]]
     );
-
     if (productos.rowCount !== cantidades.size) {
       throw Object.assign(
         new Error('Hay productos inexistentes o inactivos'),
         { status: 400 }
       );
     }
-
-    const lineas = productos.rows.map(p => {
-      const cantidad = cantidades.get(Number(p.producto_id));
-      const centavos = Math.round(Number(p.precio_venta) * 100);
-
-      if (!Number.isSafeInteger(centavos) || centavos < 0) {
+    const lineas = productos.rows.map(producto => {
+      const cantidad = cantidades.get(
+        Number(producto.producto_id)
+      );
+      const tipoProducto = String(producto.tipo_producto)
+        .trim()
+        .toUpperCase();
+      if (!['DIRECTO', 'ELABORADO'].includes(tipoProducto)) {
         throw Object.assign(
-          new Error('Precio de producto inválido'),
+          new Error(
+            `Tipo de producto no válido: ${producto.nombre}`
+          ),
           { status: 400 }
         );
       }
 
-      return { ...p, cantidad, centavos };
+      const centavos = Math.round(
+        Number(producto.precio_venta) * 100
+      );
+      if (
+        !Number.isSafeInteger(centavos) ||
+        centavos <= 0
+      ) {
+        throw Object.assign(
+          new Error(
+            `Precio inválido para el producto ${producto.nombre}`
+          ),
+          { status: 400 }
+        );
+      }
+      return {
+        ...producto,
+        tipo_producto: tipoProducto,
+        cantidad,
+        centavos
+      };
     });
 
-    // 5. CALCULAR SUBTOTAL E IVA
+    // -----------------------------------------------------
+    // CALCULAR SUBTOTAL E IVA
+    // -----------------------------------------------------
     const subtotalCentavos = lineas.reduce(
-      (total, p) => total + p.centavos * p.cantidad,
+      (total, producto) =>
+        total + producto.centavos * producto.cantidad,
       0
     );
-
-    if (!Number.isSafeInteger(subtotalCentavos * 13) ||
-        subtotalCentavos <= 0) {
+    if (
+      !Number.isSafeInteger(subtotalCentavos) ||
+      subtotalCentavos <= 0
+    ) {
       throw Object.assign(
         new Error('Monto de venta inválido'),
         { status: 400 }
       );
     }
 
-    const ivaCentavos =
-      Math.round(subtotalCentavos * 0.13);
+    const ivaCentavos = Math.round(
+      subtotalCentavos * 0.13
+    );
 
     const totalCentavos = subtotalCentavos + ivaCentavos;
+    if (!Number.isSafeInteger(totalCentavos)) {
+      throw Object.assign(
+        new Error('Total de venta inválido'),
+        { status: 400 }
+      );
+    }
 
     const subtotal = (subtotalCentavos / 100).toFixed(2);
     const iva = (ivaCentavos / 100).toFixed(2);
     const total = (totalCentavos / 100).toFixed(2);
 
-    // Buscar método de pago
-    const metodoResult = await client.query(
-      `SELECT metodo_pago_id
-       FROM core.metodos_pago
-       WHERE codigo = $1 AND activo = TRUE`,
-      [metodo]
-    );
-
-    if (metodoResult.rowCount === 0) {
-      throw Object.assign(
-        new Error('Método de pago no disponible'),
-        { status: 400 }
-      );
-    }
-
-    // Buscar cliente, cuando corresponda
+    // -----------------------------------------------------
+    // VALIDAR CLIENTE
+    // -----------------------------------------------------
     let cliente = null;
-
-    if (clienteId !== null) {
+    if (clienteIdValidado !== null) {
       const resultado = await client.query(
-        `SELECT cliente_id, nombre, documento, telefono, correo
+        `SELECT
+            cliente_id,
+            nombre,
+            documento,
+            telefono,
+            correo
          FROM core.clientes
-         WHERE cliente_id = $1 AND activo = TRUE`,
-        [clienteId]
+         WHERE cliente_id = $1
+           AND activo = TRUE`,
+        [clienteIdValidado]
       );
-
       if (resultado.rowCount === 0) {
         throw Object.assign(
-          new Error('Cliente no encontrado'),
+          new Error('Cliente no encontrado o inactivo'),
           { status: 400 }
         );
       }
-
       cliente = resultado.rows[0];
     }
 
-    // Bloquear la sucursal durante la numeración
+    // -----------------------------------------------------
+    // BLOQUEAR SUCURSAL PARA GENERAR CORRELATIVO
+    // -----------------------------------------------------
     await client.query(
       `SELECT sucursal_id
        FROM core.sucursales
-       WHERE sucursal_id = $1 FOR UPDATE`,
+       WHERE sucursal_id = $1
+       FOR UPDATE`,
       [sucursalId]
     );
 
-    // 6. REGISTRAR LA VENTA
+    // -----------------------------------------------------
+    // REGISTRAR VENTA PENDIENTE
+    // -----------------------------------------------------
     const ventaResult = await client.query(
-      `INSERT INTO core.ventas
-       (turno_id, usuario_id, subtotal,
-        porcentaje_iva, iva, total, estado)
-       VALUES ($1, $2, $3, 13.00, $4, $5, 'PAGADA')
+      `INSERT INTO core.ventas (
+          turno_id,
+          usuario_id,
+          subtotal,
+          porcentaje_iva,
+          iva,
+          total,
+          estado,
+          estado_pedido
+       )
+       VALUES (
+          $1,
+          $2,
+          $3,
+          13.00,
+          $4,
+          $5,
+          'PENDIENTE',
+          'PENDIENTE_PAGO'
+       )
        RETURNING venta_id`,
-      [turnoId, usuarioId, subtotal, iva, total]
+      [
+        turnoId,
+        usuarioId,
+        subtotal,
+        iva,
+        total
+      ]
     );
-
     const ventaId = ventaResult.rows[0].venta_id;
 
-    // 7. REGISTRAR LOS PRODUCTOS VENDIDOS
-    for (const p of lineas) {
-
-      const subtotalLinea =
-        ((p.centavos * p.cantidad) / 100).toFixed(2);
+    // -----------------------------------------------------
+    // REGISTRAR DETALLES DE LA VENTA
+    // -----------------------------------------------------
+    for (const producto of lineas) {
+      const subtotalLinea = (
+        producto.centavos * producto.cantidad / 100
+      ).toFixed(2);
 
       await client.query(
-        `INSERT INTO core.detalle_ventas
-         (venta_id, producto_id, cantidad,
-          precio_unitario, subtotal_linea)
+        `INSERT INTO core.detalle_ventas (
+            venta_id,
+            producto_id,
+            cantidad,
+            precio_unitario,
+            subtotal_linea
+         )
          VALUES ($1, $2, $3, $4, $5)`,
         [
           ventaId,
-          p.producto_id,
-          p.cantidad,
-          p.precio_venta,
+          producto.producto_id,
+          producto.cantidad,
+          producto.precio_venta,
           subtotalLinea
         ]
       );
     }
 
-    // 8. DESCONTAR AUTOMÁTICAMENTE EL INVENTARIO
-    const movimientos = await descontarStockVenta(
-      client,
-      {
-        sucursalId,
-        usuarioId,
-        ventaId,
-        detalles: lineas
-      }
-    );
-
-    // 9. REGISTRAR EL PAGO
-    await client.query(
-      `INSERT INTO core.pagos
-       (venta_id, metodo_pago_id, monto, referencia)
-       VALUES ($1, $2, $3, $4)`,
-      [
-        ventaId,
-        metodoResult.rows[0].metodo_pago_id,
-        total,
-        `POS-${ventaId}`
-      ]
-    );
-
-    // 10. GENERAR CORRELATIVO DE FACTURA
+    // -----------------------------------------------------
+    // GENERAR CORRELATIVO DE FACTURA
+    // -----------------------------------------------------
     const serie = documento === 'CCF'
       ? `CCF-${sucursalId}`
       : `CF-${sucursalId}`;
-
     const correlativoResult = await client.query(
       `SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente
        FROM core.facturas
        WHERE sucursal_id = $1
          AND tipo_documento = $2
          AND serie = $3`,
-      [sucursalId, documento, serie]
+      [
+        sucursalId,
+        documento,
+        serie
+      ]
     );
-
     const numero = correlativoResult.rows[0].siguiente;
 
-    // 11. REGISTRAR FACTURA
+    // -----------------------------------------------------
+    // REGISTRAR FACTURA
+    // -----------------------------------------------------
     const facturaResult = await client.query(
-      `INSERT INTO core.facturas
-       (
-         venta_id, sucursal_id, cliente_id,
-         tipo_documento, serie, numero,
-         cliente_nombre, cliente_documento,
-         cliente_telefono, cliente_correo,
-         subtotal, porcentaje_iva, iva, total
+      `INSERT INTO core.facturas (
+          venta_id,
+          sucursal_id,
+          cliente_id,
+          tipo_documento,
+          serie,
+          numero,
+          cliente_nombre,
+          cliente_documento,
+          cliente_telefono,
+          cliente_correo,
+          subtotal,
+          porcentaje_iva,
+          iva,
+          total
        )
-       VALUES
-       ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11, 13.00, $12, $13)
+       VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, 13.00, $12, $13
+       )
        RETURNING factura_id`,
       [
         ventaId,
@@ -390,16 +475,27 @@ const crearPedido = async (req, res) => {
       ]
     );
 
-    // 12. CONFIRMAR TODO
+    // -----------------------------------------------------
+    // CONFIRMAR TRANSACCIÓN
+    // -----------------------------------------------------
     await client.query('COMMIT');
-
     return res.status(201).json({
       ok: true,
-      mensaje: 'Venta registrada e inventario actualizado',
+      mensaje: 'Pedido registrado. Pendiente de pago.',
       pedido_id: ventaId,
       venta_id: ventaId,
+      turno_id: turnoId,
+      estado_financiero: 'PENDIENTE',
+      estado_pedido: 'PENDIENTE_PAGO',
       factura_id: facturaResult.rows[0].factura_id,
-      movimientos,
+      productos: lineas.map(producto => ({
+        producto_id: producto.producto_id,
+        nombre: producto.nombre,
+        tipo_producto: producto.tipo_producto,
+        cantidad: producto.cantidad,
+        precio_unitario: producto.precio_venta
+      })),
+
       facturacion: {
         tipoDocumento: documento,
         serie,
@@ -411,14 +507,10 @@ const crearPedido = async (req, res) => {
     });
 
   } catch (error) {
-
-    // Si ocurre un error, revertir todos los cambios
     if (client) {
       await client.query('ROLLBACK').catch(() => {});
     }
-
     console.error('Error al crear pedido:', error);
-
     return res.status(error.status || 500).json({
       ok: false,
       mensaje: error.status
@@ -427,12 +519,16 @@ const crearPedido = async (req, res) => {
     });
 
   } finally {
-
-    // Liberar la conexión a PostgreSQL
-    if (client) client.release();
+    if (client) {
+      client.release();
+    }
   }
 };
 
+
+// =========================================================
+// EXPORTAR CONTROLADORES
+// =========================================================
 module.exports = {
   obtenerProductos,
   crearPedido

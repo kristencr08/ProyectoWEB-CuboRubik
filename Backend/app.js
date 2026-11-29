@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 
+
 // Importar rutas
 const authRoutes = require('./routes/authRoutes');
 const posRoutes = require('./routes/posRoutes');
@@ -15,6 +16,7 @@ const recetasRoutes = require('./routes/recetasRoutes');
 const perfilRoutes = require('./routes/perfilRoutes');
 const clientesRoutes = require('./routes/clientesRoutes');
 const facturasRoutes = require('./routes/facturasRoutes');
+const cocinaRoutes = require('./routes/cocinaRoutes');
 
 const app = express();
 
@@ -37,6 +39,7 @@ app.use('/api/cuentas-por-pagar', cuentasPagarRoutes);
 app.use('/api/perfil', perfilRoutes);
 app.use('/api/clientes', clientesRoutes);
 app.use('/api/facturas', facturasRoutes);
+app.use('/api/cocina', cocinaRoutes);
 
 // Ruta de prueba
 app.get('/', (req, res) => {
