@@ -1,14 +1,17 @@
 // CONTROLADOR DE RECETAS
 
+const pool = require('../../DB/db');
 const { responderError } = require('../utils/errores');
 const { leerIdRuta } = require('../utils/consultas');
+const { obtenerSucursalUsuario } = require('../services/contextoService');
 const service = require('../services/recetasService');
 const { validarReceta } = require('../validators/inventarioValidation');
 
 // GET /api/recetas
 const obtenerRecetas = async (req, res) => {
   try {
-    const recetas = await service.listarRecetas();
+    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const recetas = await service.listarRecetas(sucursal.sucursal_id);
     return res.status(200).json({ ok: true, total: recetas.length, recetas });
   } catch (error) {
     return responderError(res, error, 'Error al consultar recetas');
@@ -19,7 +22,8 @@ const obtenerRecetas = async (req, res) => {
 const obtenerRecetaPorProducto = async (req, res) => {
   try {
     const productoId = leerIdRuta(req.params.productoId, 'producto');
-    const receta = await service.obtenerReceta(productoId);
+    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const receta = await service.obtenerReceta(productoId, sucursal.sucursal_id);
     return res.status(200).json({ ok: true, receta });
   } catch (error) {
     return responderError(res, error, 'Error al consultar la receta');
@@ -37,7 +41,8 @@ const guardarReceta = async (req, res) => {
     }
 
     await service.guardarReceta(productoId, req.body);
-    const receta = await service.obtenerReceta(productoId);
+    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const receta = await service.obtenerReceta(productoId, sucursal.sucursal_id);
 
     return res.status(200).json({
       ok: true,

@@ -35,27 +35,54 @@ const SQL_RECETAS = `
         COALESCE(SUM(dr.cantidad * i.ultimo_costo), 0)
         / COALESCE(r.cantidad_producida, 1),
         4
-      ) AS costo_unitario
+      ) AS costo_unitario,
+      -- Límite de stock: cuántas unidades se pueden preparar con el stock
+      -- actual de la sucursal (lo decide el ingrediente que más escasea).
+      -- 0 = producto agotado.
+      COALESCE(
+        MIN(
+          FLOOR(
+            COALESCE(ei.cantidad, 0)
+            / (dr.cantidad / r.cantidad_producida)
+          )
+        )::INTEGER,
+        0
+      ) AS porciones_disponibles,
+      (ARRAY_AGG(
+          i.nombre
+          ORDER BY FLOOR(
+            COALESCE(ei.cantidad, 0)
+            / (dr.cantidad / r.cantidad_producida)
+          ), i.nombre
+        ) FILTER (WHERE dr.detalle_receta_id IS NOT NULL)
+      )[1] AS ingrediente_limitante
   FROM core.productos p
   LEFT JOIN core.recetas r ON r.producto_id = p.producto_id
   LEFT JOIN core.detalle_recetas dr ON dr.receta_id = r.receta_id
   LEFT JOIN core.ingredientes i ON i.ingrediente_id = dr.ingrediente_id
   LEFT JOIN core.unidades_medida um ON um.unidad_id = i.unidad_id
+  LEFT JOIN core.existencias_ingredientes ei
+         ON ei.ingrediente_id = i.ingrediente_id
+        AND ei.sucursal_id = $1
   WHERE p.tipo_producto = 'ELABORADO'
     AND p.activo = TRUE
     {FILTRO}
   GROUP BY p.producto_id, r.receta_id
   ORDER BY p.nombre`;
 
-const listarRecetas = async () => {
-  const resultado = await pool.query(SQL_RECETAS.replace('{FILTRO}', ''));
+// sucursalId: sucursal cuyo stock se usa para calcular porciones_disponibles
+const listarRecetas = async (sucursalId) => {
+  const resultado = await pool.query(
+    SQL_RECETAS.replace('{FILTRO}', ''),
+    [sucursalId]
+  );
   return resultado.rows;
 };
 
-const obtenerReceta = async (productoId) => {
+const obtenerReceta = async (productoId, sucursalId) => {
   const resultado = await pool.query(
-    SQL_RECETAS.replace('{FILTRO}', 'AND p.producto_id = $1'),
-    [productoId]
+    SQL_RECETAS.replace('{FILTRO}', 'AND p.producto_id = $2'),
+    [sucursalId, productoId]
   );
 
   if (resultado.rowCount === 0) {

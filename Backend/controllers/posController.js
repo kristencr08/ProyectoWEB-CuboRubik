@@ -4,13 +4,34 @@ const { descontarStockVenta } =
 
 const obtenerProductos = async (req, res) => {
   try {
-    const query = `
-      SELECT p.*, c.nombre AS categoria
-      FROM core.productos p
-      LEFT JOIN core.categorias c ON p.categoria_id = c.categoria_id
-      WHERE p.activo = true;
-    `;
-    const result = await pool.query(query);
+    const result = await pool.query(
+      `SELECT p.*, c.nombre AS categoria,
+              CASE
+                WHEN p.tipo_producto = 'DIRECTO'
+                  THEN FLOOR(COALESCE(ep.cantidad, 0))::INTEGER
+                ELSE COALESCE((
+                  SELECT MIN(
+                           FLOOR(COALESCE(ei.cantidad, 0)
+                                 / (dr.cantidad / r.cantidad_producida))
+                         )::INTEGER
+                  FROM core.recetas r
+                  JOIN core.detalle_recetas dr ON dr.receta_id = r.receta_id
+                  LEFT JOIN core.existencias_ingredientes ei
+                         ON ei.ingrediente_id = dr.ingrediente_id
+                        AND ei.sucursal_id = u.sucursal_id
+                  WHERE r.producto_id = p.producto_id
+                    AND r.activo = TRUE
+                ), 0)
+              END AS disponible
+       FROM core.productos p
+       LEFT JOIN core.categorias c ON p.categoria_id = c.categoria_id
+       JOIN core.usuarios u ON u.usuario_id = $1
+       LEFT JOIN core.existencias_productos ep
+              ON ep.producto_id = p.producto_id
+             AND ep.sucursal_id = u.sucursal_id
+       WHERE p.activo = TRUE`,
+      [req.usuario.id]
+    );
     return res.status(200).json({ ok: true, productos: result.rows });
   } catch (error) {
     return res.status(500).json({ ok: false, mensaje: 'Error al cargar los productos' });

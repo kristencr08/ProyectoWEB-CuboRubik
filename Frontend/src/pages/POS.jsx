@@ -68,26 +68,27 @@ export default function POS() {
   )
 
   //Carrito
-  const agregar = (producto) =>
-    setCarrito((prev) => {
-      const existe = prev.find((i) => i.producto.producto_id === producto.producto_id)
-      return existe
-        ? prev.map((i) =>
-            i.producto.producto_id === producto.producto_id ? { ...i, cantidad: i.cantidad + 1 } : i
-          )
-        : [...prev, { producto, cantidad: 1 }]
-    })
-
-  const cambiarCantidad = (id, delta) =>
-    setCarrito((prev) =>
-      prev
-        .map((i) => (i.producto.producto_id === id ? { ...i, cantidad: i.cantidad + delta } : i))
-        .filter((i) => i.cantidad > 0)
-    )
-
-  const subtotal = carrito.reduce((acc, i) => acc + Number(i.producto.precio_venta) * i.cantidad, 0)
-  const iva = subtotal * IVA
-  const total = subtotal + iva
+const agregar = (producto) =>
+  setCarrito((prev) => {
+    const existe = prev.find((i) => i.producto.producto_id === producto.producto_id)
+    const actual = existe ? existe.cantidad : 0
+    if (actual + 1 > Number(producto.disponible ?? 0)) return prev // agotado
+    return existe
+      ? prev.map((i) =>
+          i.producto.producto_id === producto.producto_id ? { ...i, cantidad: i.cantidad + 1 } : i
+        )
+      : [...prev, { producto, cantidad: 1 }]
+  })
+const cambiarCantidad = (id, delta) =>
+  setCarrito((prev) =>
+    prev
+      .map((i) => {
+        if (i.producto.producto_id !== id) return i
+        const max = Number(i.producto.disponible ?? 0)
+        return { ...i, cantidad: Math.min(i.cantidad + delta, max) }
+      })
+      .filter((i) => i.cantidad > 0)
+  )
 
   //Cliente nuevo(para CCF)
   const guardarCliente = async (e) => {
@@ -187,10 +188,13 @@ export default function POS() {
             {visibles.map((p) => (
               <Col key={p.producto_id} xs="6" md="4" xl="3">
                 <Card className="producto-card h-100 border-0 shadow-sm" onClick={() => agregar(p)}>
-                  <CardBody>
-                    <div className="fw-semibold">{p.nombre}</div>
-                    <small className="text-muted">{p.categoria}</small>
-                    <div className="fw-bold text-warning-emphasis mt-2">{money(p.precio_venta)}</div>
+                 <CardBody>
+                  <div className="fw-semibold">{p.nombre}</div>
+                  <small className="text-muted">{p.categoria}</small>
+                  <div className="fw-bold text-warning-emphasis mt-2">{money(p.precio_venta)}</div>
+                  {Number(p.disponible) === 0
+                  ? <Badge color="danger">Agotado</Badge>
+                  : <div className="small text-muted">Disponibles: {p.disponible}</div>}
                   </CardBody>
                 </Card>
               </Col>
