@@ -15,7 +15,7 @@
   min-height: 100vh;
   position: relative;
   overflow: hidden;
-  background-color: #214B3B;
+  background-color: #6D1615;
 }
 
 .login-food-image {
@@ -32,8 +32,8 @@
   inset: 0;
   background: linear-gradient(
     to top,
-    rgba(16, 32, 24, 0.85),
-    rgba(16, 32, 24, 0.05) 75%
+    rgba(52, 9, 9, 0.85),
+    rgba(52, 9, 9, 0.05) 75%
   );
 }
 
@@ -106,7 +106,7 @@
 }
 
 .login-heading h2 {
-  color: #214B3B;
+  color: #6D1615;
   font-family: Georgia, serif;
   font-size: 30px;
   font-weight: 700;
@@ -126,7 +126,7 @@
 }
 
 .login-form-group label {
-  color: #214B3B;
+  color: #6D1615;
   font-weight: 600;
   font-size: 14px;
   margin-bottom: 9px;
@@ -141,8 +141,8 @@
 }
 
 .login-input:focus {
-  border-color: #214B3B;
-  box-shadow: 0 0 0 3px rgba(33, 75, 59, 0.12);
+  border-color: #6D1615;
+  box-shadow: 0 0 0 3px rgba(109, 22, 21, 0.12);
 }
 
 
@@ -150,7 +150,7 @@
 
 .login-button {
   min-height: 49px;
-  background-color: #214B3B !important;
+  background-color: #6D1615 !important;
   border: none !important;
   border-radius: 9px;
   color: #FFFFFF !important;
@@ -160,7 +160,7 @@
 }
 
 .login-button:hover {
-  background-color: #17392C !important;
+  background-color: #4E0F0F !important;
 }
 
 .login-branches {
@@ -180,14 +180,14 @@
   border: 1px solid #D9CEBD;
   border-radius: 9px;
   background-color: #FFFEFC;
-  color: #214B3B;
+  color: #6D1615;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .login-branch-card:hover:not(:disabled),
 .login-branch-card:focus-visible {
-  border-color: #214B3B;
-  box-shadow: 0 0 0 3px rgba(33, 75, 59, 0.12);
+  border-color: #6D1615;
+  box-shadow: 0 0 0 3px rgba(109, 22, 21, 0.12);
 }
 
 .login-branch-card:disabled {
@@ -211,7 +211,7 @@
 .login-back-button {
   width: 100%;
   margin-top: 12px;
-  color: #214B3B !important;
+  color: #6D1615 !important;
 }
 
 /*PIE DEL FORMULARIO*/
@@ -264,3 +264,4 @@
     width: 190px;
   }
 }
+
