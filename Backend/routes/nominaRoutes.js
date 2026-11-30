@@ -8,7 +8,8 @@ const {
     generarDetallePlanilla,
     obtenerPlanilla,
     procesarPlanilla,
-    marcarPlanillaPagada
+    marcarPlanillaPagada,
+    desactivarEmpleado
 } = require('../controllers/nominaController');
 
 const { verificarToken } = require('../middlewares/authMiddleware');
@@ -51,6 +52,12 @@ router.get(
     '/planillas/:planillaId',
     verificarToken,
     obtenerPlanilla
+);
+router.patch(
+  '/empleados/:empleadoId/desactivar',
+  verificarToken,
+  permitirRoles('ADMINISTRADOR'),
+  desactivarEmpleado
 );
 // Procesar planilla
 router.post(

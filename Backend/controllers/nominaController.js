@@ -334,6 +334,47 @@ const marcarPlanillaPagada = async (req, res) => {
     }
 };
 
+
+
+const desactivarEmpleado = async (req, res) => {
+  try {
+    const empleadoId = Number(req.params.empleadoId);
+    const { claveAdministrador } = req.body || {};
+    if (!Number.isSafeInteger(empleadoId) || empleadoId <= 0) {
+      return res.status(400).json({
+        ok: false,
+        mensaje: 'Identificador de empleado no válido.'
+      });
+    }
+    if (
+      typeof claveAdministrador !== 'string' ||
+      !claveAdministrador.trim()
+    ) {
+      return res.status(400).json({
+        ok: false,
+        mensaje: 'Debes introducir tu contraseña.'
+      });
+    }
+    const sucursal = await obtenerContextoSucursal(req);
+    const empleado = await nominaService.desactivarEmpleado({
+      empleadoId,
+      administradorId: req.usuario.id,
+      sucursalId: sucursal.sucursal_id,
+      claveAdministrador
+    });
+    return res.status(200).json({
+      ok: true,
+      mensaje: 'Empleado desactivado correctamente.',
+      empleado
+    });
+
+  } catch (error) {
+    return manejarError(res, error);
+  }
+};
+
+
+
 module.exports = {
     registrarEmpleado,
     obtenerEmpleados,
@@ -342,5 +383,6 @@ module.exports = {
     generarDetallePlanilla,
     obtenerPlanilla,
     procesarPlanilla,
-    marcarPlanillaPagada
+    marcarPlanillaPagada,
+    desactivarEmpleado
 };

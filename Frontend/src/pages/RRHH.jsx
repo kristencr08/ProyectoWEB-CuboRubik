@@ -18,7 +18,6 @@ export default function RRHH() {
   const { user } = useAuth()
   const sucursalId = user?.sucursal?.id
   const esAdministrador = user?.rol === 'ADMINISTRADOR'
-
   const [tab, setTab] = useState('empleados')
   const [empleados, setEmpleados] = useState([])
   const [planillas, setPlanillas] = useState([])
@@ -28,6 +27,10 @@ export default function RRHH() {
   const [enviando, setEnviando] = useState(false)
   const [mensaje, setMensaje] = useState(null)
   const [modalEmpleado, setModalEmpleado] = useState(false)
+  const [modalDesactivar, setModalDesactivar] = useState(false)
+  const [empleadoSeleccionado, setEmpleadoSeleccionado] = useState(null)
+  const [claveAdministrador, setClaveAdministrador] = useState('')
+  const [errorDesactivar, setErrorDesactivar] = useState('')
   const [empleado, setEmpleado] = useState(EMPLEADO_VACIO)
   const [modalPlanilla, setModalPlanilla] = useState(false)
   const [planilla, setPlanilla] = useState(PLANILLA_VACIA)
@@ -78,6 +81,52 @@ export default function RRHH() {
   }
 
   
+const abrirModalDesactivar = (empleado) => {
+  setEmpleadoSeleccionado(empleado)
+  setClaveAdministrador('')
+  setErrorDesactivar('')
+  setModalDesactivar(true)
+}
+
+const cerrarModalDesactivar = () => {
+  if (enviando) return
+
+  setModalDesactivar(false)
+  setEmpleadoSeleccionado(null)
+  setClaveAdministrador('')
+  setErrorDesactivar('')
+}
+
+const confirmarDesactivacion = async (evento) => {
+  evento.preventDefault()
+  if (!empleadoSeleccionado || enviando) return
+  if (!claveAdministrador.trim()) {
+    setErrorDesactivar('Debes introducir tu contraseña.')
+    return
+  }
+  setEnviando(true)
+  setErrorDesactivar('')
+  try {
+    await api.desactivarEmpleado(
+      empleadoSeleccionado.empleado_id,
+      claveAdministrador
+    )
+    setModalDesactivar(false)
+    setEmpleadoSeleccionado(null)
+    setClaveAdministrador('')
+    await cargar()
+    setMensaje({
+      color: 'success',
+      texto: 'Empleado desactivado correctamente.'
+    })
+
+  } catch (error) {
+    setErrorDesactivar(error.message)
+  } finally {
+    setEnviando(false)
+  }
+}
+
   const guardarEmpleado = (e) => {
     e.preventDefault()
 
@@ -169,25 +218,81 @@ export default function RRHH() {
         <NavItem><NavLink href="#" active={tab === 'planillas'}
           onClick={(e) => { e.preventDefault(); setTab('planillas'); setDetalle(null) }}>Planillas</NavLink></NavItem>
       </Nav>
-
+      
       {tab === 'empleados' && (
         <div className="table-responsive bg-white rounded shadow-sm">
           <Table hover className="mb-0 align-middle">
-            <thead className="table-light"><tr>
-              <th>Empleado</th><th>Documento</th><th>Cargo</th>
-              <th>Contratación</th><th className="text-end">Salario mensual</th><th>Estado</th>
-            </tr></thead>
+            <thead className="table-light">
+              <tr>
+                <th>Empleado</th>
+                <th>Documento</th>
+                <th>Cargo</th>
+                <th>Contratación</th>
+                <th className="text-end">Salario mensual</th>
+                <th>Estado</th>
+                <th className="text-center">Acciones</th>
+              </tr>
+            </thead>
+
             <tbody>
               {empleados.length === 0 && (
-                <tr><td colSpan="6" className="text-center text-muted py-4">No hay empleados registrados.</td></tr>
+                <tr>
+                  <td colSpan="7" className="text-center text-muted py-4">
+                    No hay empleados registrados.
+                  </td>
+                </tr>
               )}
+
               {empleados.map((e) => (
                 <tr key={e.empleado_id}>
-                  <td><strong>{e.nombre}</strong>{e.correo && <div className="small text-muted">{e.correo}</div>}</td>
-                  <td>{e.documento}</td><td>{e.cargo}</td>
-                  <td>{e.fecha_contratacion ? String(e.fecha_contratacion).slice(0, 10) : '-'}</td>
-                  <td className="text-end">{money(e.salario_base)}</td>
-                  <td><Badge color={e.activo ? 'success' : 'secondary'}>{e.activo ? 'Activo' : 'Inactivo'}</Badge></td>
+                  <td>
+                    <strong>{e.nombre}</strong>
+                    {e.correo && (
+                      <div className="small text-muted">
+                        {e.correo}
+                      </div>
+                    )}
+                  </td>
+
+                  <td>{e.documento}</td>
+
+                  <td>{e.cargo}</td>
+
+                  <td>
+                    {e.fecha_contratacion
+                      ? String(e.fecha_contratacion).slice(0, 10)
+                      : '-'}
+                  </td>
+
+                  <td className="text-end">
+                    {money(e.salario_base)}
+                  </td>
+
+                  <td>
+                    <Badge color={e.activo ? 'success' : 'secondary'}>
+                      {e.activo ? 'Activo' : 'Inactivo'}
+                    </Badge>
+                  </td>
+
+                  <td className="text-center">
+                    {esAdministrador && e.activo ? (
+                      <Button
+                        color="danger"
+                        size="sm"
+                        outline
+                        disabled={enviando}
+                        onClick={() => abrirModalDesactivar(e)}
+                        title={`Desactivar a ${e.nombre}`}
+                      >
+                        <i className="bi bi-person-x me-1" />
+                        Desactivar
+                      </Button>
+                    ) : (
+                      <span className="text-muted small">
+                        {e.activo ? 'Sin acciones' : 'Desactivado'}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -498,5 +603,9 @@ export default function RRHH() {
         )}
       </Modal>
     </div>
+
+        
+
+
   )
 }

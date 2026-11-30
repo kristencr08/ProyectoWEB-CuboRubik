@@ -832,7 +832,145 @@ const marcarPlanillaPagada = async (planillaId, sucursalId) => {
 };
 
 
+
+const desactivarEmpleado = async ({
+  empleadoId,
+  administradorId,
+  sucursalId,
+  claveAdministrador
+}) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // 1. Verificar al administrador autenticado.
+    const adminResult = await client.query(
+      `SELECT u.usuario_id, u.password_hash
+       FROM core.usuarios u
+       INNER JOIN core.roles r ON r.rol_id = u.rol_id
+       WHERE u.usuario_id = $1
+         AND u.activo = TRUE
+         AND r.activo = TRUE
+         AND UPPER(r.nombre) = 'ADMINISTRADOR'
+       FOR UPDATE OF u`,
+      [administradorId]
+    );
+    if (adminResult.rowCount === 0) {
+      throw crearError('Administrador no autorizado.', 403);
+    }
+
+    // 2. Verificar la contraseña real.
+    const claveValida = await bcrypt.compare(
+      claveAdministrador,
+      adminResult.rows[0].password_hash
+    );
+    if (!claveValida) {
+      throw crearError('Contraseña incorrecta.', 403);
+    }
+
+    // 3. Buscar empleado de la sucursal actual.
+    const empleadoResult = await client.query(
+      `SELECT empleado_id, usuario_id, nombre, activo
+       FROM core.empleados
+       WHERE empleado_id = $1
+         AND sucursal_id = $2
+       FOR UPDATE`,
+      [empleadoId, sucursalId]
+    );
+    if (empleadoResult.rowCount === 0) {
+      throw crearError('Empleado no encontrado.', 404);
+    }
+    const empleado = empleadoResult.rows[0];
+    if (!empleado.activo) {
+      throw crearError('El empleado ya está inactivo.', 409);
+    }
+    if (
+      empleado.usuario_id !== null &&
+      String(empleado.usuario_id) === String(administradorId)
+    ) {
+      throw crearError(
+        'No puedes desactivar tu propia cuenta.',
+        403
+      );
+    }
+
+    // 4. Si es administrador, proteger el último activo.
+    if (empleado.usuario_id !== null) {
+      const cuentaResult = await client.query(
+        `SELECT u.usuario_id, r.nombre AS rol
+         FROM core.usuarios u
+         INNER JOIN core.roles r ON r.rol_id = u.rol_id
+         WHERE u.usuario_id = $1
+         FOR UPDATE OF u`,
+        [empleado.usuario_id]
+      );
+      if (
+        cuentaResult.rowCount > 0 &&
+        cuentaResult.rows[0].rol.toUpperCase() === 'ADMINISTRADOR'
+      ) {
+        // Serializar desactivaciones de administradores.
+        await client.query(
+          'SELECT pg_advisory_xact_lock($1)',
+          [847291]
+        );
+        const activos = await client.query(
+          `SELECT COUNT(*)::int AS total
+           FROM core.usuarios u
+           INNER JOIN core.roles r ON r.rol_id = u.rol_id
+           WHERE u.activo = TRUE
+             AND r.activo = TRUE
+             AND UPPER(r.nombre) = 'ADMINISTRADOR'`
+        );
+        if (activos.rows[0].total <= 1) {
+          throw crearError(
+            'No se puede desactivar al último administrador.',
+            409
+          );
+        }
+      }
+    }
+
+    // 5. Desactivar el registro laboral.
+    await client.query(
+      `UPDATE core.empleados
+       SET activo = FALSE
+       WHERE empleado_id = $1`,
+      [empleadoId]
+    );
+
+    // 6. Desactivar la cuenta de acceso vinculada.
+    if (empleado.usuario_id !== null) {
+      await client.query(
+        `UPDATE core.usuarios
+         SET activo = FALSE
+         WHERE usuario_id = $1`,
+        [empleado.usuario_id]
+      );
+    }
+    await client.query('COMMIT');
+    console.info('Empleado desactivado', {
+      empleadoId,
+      administradorId,
+      sucursalId
+    });
+    return {
+      empleado_id: empleado.empleado_id,
+      nombre: empleado.nombre,
+      activo: false
+    };
+
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+
+
 // EXPORTACIONES
+
 module.exports = {
   registrarEmpleado,
   obtenerEmpleados,
@@ -841,5 +979,6 @@ module.exports = {
   generarDetallePlanilla,
   obtenerPlanilla,
   procesarPlanilla,
-  marcarPlanillaPagada
+  marcarPlanillaPagada,
+  desactivarEmpleado
 };

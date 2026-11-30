@@ -104,6 +104,9 @@ export const api = {
   // RRHH y nómina
   empleados: (sucursalId) => request(`/nomina/empleados/sucursal/${sucursalId}`),
   crearEmpleado: (datos) => request('/nomina/empleados', { method: 'POST', body: datos }),
+
+desactivarEmpleado: (empleadoId, claveAdministrador) => request(`/nomina/empleados/${empleadoId}/desactivar`, 
+  {method: 'PATCH', body: { claveAdministrador } }),
   planillas: (sucursalId) => request(`/nomina/planillas/sucursal/${sucursalId}`),
   crearPlanilla: (datos) => request('/nomina/planillas', { method: 'POST', body: datos }),
   generarDetallePlanilla: (planillaId, datos = {}) =>
