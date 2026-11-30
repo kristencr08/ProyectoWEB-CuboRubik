@@ -26,6 +26,12 @@ const login = async (req, res) => {
     }
 
     const usuarioDb = result.rows[0];
+    if (!usuarioDb.activo) {
+      return res.status(403).json({
+        ok: false,
+        mensaje: 'Esta cuenta se encuentra desactivada. Contacte al administrador.'
+      });
+    }
 
     const claveValida = await bcrypt.compare(
       clave,

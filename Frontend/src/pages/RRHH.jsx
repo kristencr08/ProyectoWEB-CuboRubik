@@ -602,10 +602,97 @@ const confirmarDesactivacion = async (evento) => {
           </>
         )}
       </Modal>
+
+
+      {/* MODAL PARA DESACTIVAR EMPLEADO */}
+      <Modal
+        isOpen={modalDesactivar}
+        toggle={cerrarModalDesactivar}
+        centered
+        backdrop="static"
+      >
+        <Form onSubmit={confirmarDesactivacion}>
+          <ModalHeader toggle={cerrarModalDesactivar}>
+            <i className="bi bi-shield-lock me-2" />
+            Confirmar desactivación
+          </ModalHeader>
+
+          <ModalBody>
+            <Alert color="warning">
+              Vas a desactivar al siguiente empleado:
+              <div className="fw-bold mt-2">
+                {empleadoSeleccionado?.nombre}
+              </div>
+              <div className="small">
+                {empleadoSeleccionado?.correo}
+              </div>
+            </Alert>
+
+            <p className="text-muted">
+              El empleado perderá el acceso al sistema.
+              Sus registros e historial de nómina se conservarán.
+            </p>
+
+            <FormGroup>
+              <Label for="claveAdministrador">
+                Contraseña del administrador
+              </Label>
+
+              <Input
+                id="claveAdministrador"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Introduce tu contraseña"
+                value={claveAdministrador}
+                onChange={(e) => {
+                  setClaveAdministrador(e.target.value)
+                  setErrorDesactivar('')
+                }}
+                disabled={enviando}
+                required
+              />
+            </FormGroup>
+
+            {errorDesactivar && (
+              <Alert color="danger" className="mb-0">
+                {errorDesactivar}
+              </Alert>
+            )}
+          </ModalBody>
+
+          <ModalFooter>
+            <Button
+              color="secondary"
+              outline
+              type="button"
+              onClick={cerrarModalDesactivar}
+              disabled={enviando}
+            >
+              Cancelar
+            </Button>
+
+            <Button
+              color="danger"
+              type="submit"
+              disabled={enviando || !claveAdministrador.trim()}
+            >
+              {enviando ? (
+                <>
+                  <Spinner size="sm" className="me-2" />
+                  Verificando...
+                </>
+              ) : (
+                <>
+                  <i className="bi bi-person-x me-1" />
+                  Confirmar desactivación
+                </>
+              )}
+            </Button>
+          </ModalFooter>
+        </Form>
+      </Modal>
+
     </div>
-
-        
-
 
   )
 }
