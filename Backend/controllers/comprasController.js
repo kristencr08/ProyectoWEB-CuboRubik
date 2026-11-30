@@ -1,9 +1,10 @@
+
 // CONTROLADOR DE COMPRAS
 
 const pool = require('../../DB/db');
 const { responderError } = require('../utils/errores');
 const { leerIdRuta, leerLimite, leerOpcion } = require('../utils/consultas');
-const { obtenerSucursalUsuario } = require('../services/contextoService');
+const { obtenerSucursalSeleccionada } = require('../services/contextoService');
 const service = require('../services/comprasService');
 const {
   validarCompra,
@@ -15,7 +16,11 @@ const ESTADOS_COMPRA = ['PENDIENTE', 'RECIBIDA', 'ANULADA'];
 // GET /api/compras?estado=&proveedorId=&limite=
 const obtenerCompras = async (req, res) => {
   try {
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const compras = await service.listarCompras(sucursal.sucursal_id, {
       estado: leerOpcion(req.query.estado, ESTADOS_COMPRA, 'El estado'),
@@ -35,7 +40,12 @@ const obtenerCompras = async (req, res) => {
 const obtenerCompraPorId = async (req, res) => {
   try {
     const compraId = leerIdRuta(req.params.compraId, 'identificador de compra');
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const compra = await service.obtenerCompra(compraId, sucursal.sucursal_id);
 
@@ -54,7 +64,11 @@ const registrarCompra = async (req, res) => {
       return res.status(400).json({ ok: false, errores: validacion.errores });
     }
 
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const compra = await service.crearCompra({
       ...req.body,
@@ -76,7 +90,12 @@ const registrarCompra = async (req, res) => {
 const recibirCompra = async (req, res) => {
   try {
     const compraId = leerIdRuta(req.params.compraId, 'identificador de compra');
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const resultado = await service.recibirCompra({
       compraId,
@@ -104,7 +123,11 @@ const anularCompra = async (req, res) => {
       return res.status(400).json({ ok: false, errores: validacion.errores });
     }
 
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      req.usuario.sucursal_id
+    );
 
     const compra = await service.anularCompra({
       compraId,

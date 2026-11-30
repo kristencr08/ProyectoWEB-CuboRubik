@@ -6,6 +6,7 @@ import {
 import { api } from '../api/client'
 import { money, nombreDocumento } from '../utils/formato'
 import { soloDocumento, soloTelefono, validarCliente } from '../utils/validaciones'
+import { imagenDeProducto } from '../utils/imagenesProductos'
 
 
 const IVA = 0.13 // Solo para mostrar el total estimado; el backend calcula el valor real.
@@ -67,28 +68,34 @@ export default function POS() {
       p.nombre.toLowerCase().includes(busqueda.toLowerCase())
   )
 
-  //Carrito
-const agregar = (producto) =>
-  setCarrito((prev) => {
-    const existe = prev.find((i) => i.producto.producto_id === producto.producto_id)
-    const actual = existe ? existe.cantidad : 0
-    if (actual + 1 > Number(producto.disponible ?? 0)) return prev // agotado
-    return existe
-      ? prev.map((i) =>
-          i.producto.producto_id === producto.producto_id ? { ...i, cantidad: i.cantidad + 1 } : i
-        )
-      : [...prev, { producto, cantidad: 1 }]
-  })
-const cambiarCantidad = (id, delta) =>
-  setCarrito((prev) =>
-    prev
-      .map((i) => {
-        if (i.producto.producto_id !== id) return i
-        const max = Number(i.producto.disponible ?? 0)
-        return { ...i, cantidad: Math.min(i.cantidad + delta, max) }
-      })
-      .filter((i) => i.cantidad > 0)
-  )
+  //Carrito (la cantidad nunca supera las unidades disponibles que informa el backend)
+  const agregar = (producto) =>
+    setCarrito((prev) => {
+      const existe = prev.find((i) => i.producto.producto_id === producto.producto_id)
+      const actual = existe ? existe.cantidad : 0
+      if (actual + 1 > Number(producto.disponible ?? 0)) return prev // agotado
+      return existe
+        ? prev.map((i) =>
+            i.producto.producto_id === producto.producto_id ? { ...i, cantidad: i.cantidad + 1 } : i
+          )
+        : [...prev, { producto, cantidad: 1 }]
+    })
+
+  const cambiarCantidad = (id, delta) =>
+    setCarrito((prev) =>
+      prev
+        .map((i) => {
+          if (i.producto.producto_id !== id) return i
+          const max = Number(i.producto.disponible ?? 0)
+          return { ...i, cantidad: Math.min(i.cantidad + delta, max) }
+        })
+        .filter((i) => i.cantidad > 0)
+    )
+
+  //Totales estimados (el backend calcula los valores reales)
+  const subtotal = carrito.reduce((acc, i) => acc + Number(i.producto.precio_venta) * i.cantidad, 0)
+  const iva = subtotal * IVA
+  const total = subtotal + iva
 
   //Cliente nuevo(para CCF)
   const guardarCliente = async (e) => {
@@ -139,6 +146,14 @@ const cambiarCantidad = (id, delta) =>
       setCarrito([])
       setClienteId('')
       setTipoDocumento('FACTURA')
+
+      // Refresca las unidades disponibles (si falla, se mantiene la lista actual)
+      try {
+        const actualizados = await api.productos()
+        setProductos(actualizados.productos)
+      } catch {
+        /* sin cambios */
+      }
     } catch (err) {
       setMensaje({ color: 'danger', texto: err.message })
     } finally {
@@ -185,20 +200,44 @@ const cambiarCantidad = (id, delta) =>
           </div>
 
           <Row className="g-3">
-            {visibles.map((p) => (
-              <Col key={p.producto_id} xs="6" md="4" xl="3">
-                <Card className="producto-card h-100 border-0 shadow-sm" onClick={() => agregar(p)}>
-                 <CardBody>
-                  <div className="fw-semibold">{p.nombre}</div>
-                  <small className="text-muted">{p.categoria}</small>
-                  <div className="fw-bold text-warning-emphasis mt-2">{money(p.precio_venta)}</div>
-                  {Number(p.disponible) === 0
-                  ? <Badge color="danger">Agotado</Badge>
-                  : <div className="small text-muted">Disponibles: {p.disponible}</div>}
-                  </CardBody>
-                </Card>
-              </Col>
-            ))}
+            {visibles.map((p) => {
+              const agotado = Number(p.disponible ?? 0) <= 0
+
+              return (
+                <Col key={p.producto_id} xs="6" md="4" xl="3">
+                  <Card
+                    className="producto-card h-100 border-0 shadow-sm overflow-hidden"
+                    style={agotado ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                    onClick={() => agregar(p)}
+                  >
+                    {/*Imagen del producto (si no tiene, se muestra un ícono con el mismo tamaño)*/}
+                    {imagenDeProducto(p.codigo) ? (
+                      <img
+                        src={imagenDeProducto(p.codigo)}
+                        alt={p.nombre}
+                        loading="lazy"
+                        style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', display: 'block' }}
+                      />
+                    ) : (
+                      <div
+                        className="d-flex align-items-center justify-content-center bg-light text-muted"
+                        style={{ aspectRatio: '4 / 3' }}
+                      >
+                        <i className="bi bi-image fs-1" />
+                      </div>
+                    )}
+                    <CardBody>
+                      <div className="fw-semibold">{p.nombre}</div>
+                      <small className="text-muted">{p.categoria}</small>
+                      <div className="fw-bold text-warning-emphasis mt-2">{money(p.precio_venta)}</div>
+                      {agotado
+                        ? <Badge color="danger">Agotado</Badge>
+                        : <div className="small text-muted">Disponibles: {p.disponible}</div>}
+                    </CardBody>
+                  </Card>
+                </Col>
+              )
+            })}
             {visibles.length === 0 && <p className="text-muted">No hay productos para mostrar.</p>}
           </Row>
         </Col>
@@ -255,7 +294,14 @@ const cambiarCantidad = (id, delta) =>
                         <td className="text-end text-nowrap">
                           <Button size="sm" color="light" onClick={() => cambiarCantidad(producto.producto_id, -1)}>−</Button>
                           <span className="mx-2">{cantidad}</span>
-                          <Button size="sm" color="light" onClick={() => cambiarCantidad(producto.producto_id, 1)}>+</Button>
+                          <Button
+                            size="sm"
+                            color="light"
+                            disabled={cantidad >= Number(producto.disponible ?? 0)}
+                            onClick={() => cambiarCantidad(producto.producto_id, 1)}
+                          >
+                            +
+                          </Button>
                         </td>
                       </tr>
                     ))}

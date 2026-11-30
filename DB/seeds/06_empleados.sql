@@ -4,6 +4,13 @@
 -- Restaurante Origenes SV
 -- ==========================================
 
+UPDATE core.empleados
+SET nombre = CASE documento
+    WHEN 'EMP-001' THEN 'Administrador Central'
+    WHEN 'EMP-002' THEN 'Cajero Central'
+END
+WHERE documento IN ('EMP-001', 'EMP-002');
+
 INSERT INTO core.empleados (
     sucursal_id,
     usuario_id,
