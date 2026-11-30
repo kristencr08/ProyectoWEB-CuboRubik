@@ -8,9 +8,7 @@ import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { money } from '../utils/formato'
 
-const EMPLEADO_VACIO = {
-  nombre: '', documento: '', telefono: '', correo: '',
-  cargo: '', fechaContratacion: '', salarioBase: '',
+const EMPLEADO_VACIO = {  nombre: '',  documento: '',  telefono: '',  correo: '',  cargo: '',  fechaContratacion: '',  salarioBase: '',  clave: '',  rolNombre: '',
 }
 const PLANILLA_VACIA = {
   nombre: '', fechaInicio: '', fechaFin: '', observaciones: '',
@@ -19,6 +17,7 @@ const PLANILLA_VACIA = {
 export default function RRHH() {
   const { user } = useAuth()
   const sucursalId = user?.sucursal?.id
+  const esAdministrador = user?.rol === 'ADMINISTRADOR'
 
   const [tab, setTab] = useState('empleados')
   const [empleados, setEmpleados] = useState([])
@@ -28,7 +27,6 @@ export default function RRHH() {
   const [cargando, setCargando] = useState(true)
   const [enviando, setEnviando] = useState(false)
   const [mensaje, setMensaje] = useState(null)
-
   const [modalEmpleado, setModalEmpleado] = useState(false)
   const [empleado, setEmpleado] = useState(EMPLEADO_VACIO)
   const [modalPlanilla, setModalPlanilla] = useState(false)
@@ -79,25 +77,30 @@ export default function RRHH() {
     }
   }
 
+  
   const guardarEmpleado = (e) => {
     e.preventDefault()
+
     ejecutar(
       () => api.crearEmpleado({
         sucursalId,
         nombre: empleado.nombre,
         documento: empleado.documento,
         telefono: empleado.telefono || null,
-        correo: empleado.correo || null,
+        correo: empleado.correo.trim().toLowerCase(),
         cargo: empleado.cargo,
         fechaContratacion: empleado.fechaContratacion,
         salarioBase: Number(empleado.salarioBase),
+        clave: empleado.clave,
+        rolNombre: empleado.rolNombre,
       }).then(() => {
         setEmpleado(EMPLEADO_VACIO)
         setModalEmpleado(false)
       }),
-      'Empleado registrado correctamente.',
+      'Empleado y cuenta de usuario registrados correctamente.',
     )
   }
+
 
   const crearPlanilla = (e) => {
     e.preventDefault()
@@ -140,11 +143,17 @@ export default function RRHH() {
           <Button color="secondary" outline onClick={cargar} disabled={enviando}>
             <i className="bi bi-arrow-clockwise me-1" />Actualizar
           </Button>
-          {tab === 'empleados' ? (
-            <Button color="primary" onClick={() => setModalEmpleado(true)}>
-              <i className="bi bi-person-plus me-1" />Nuevo empleado
-            </Button>
-          ) : (
+                {tab === 'empleados' ? (
+                esAdministrador && (
+                  <Button
+                    color="primary"
+                    onClick={() => setModalEmpleado(true)}
+                >
+                    <i className="bi bi-person-plus me-1" />
+                    Nuevo empleado
+                  </Button>
+              )
+            ) : (
             <Button color="primary" onClick={() => setModalPlanilla(true)}>
               <i className="bi bi-plus-lg me-1" />Nueva planilla
             </Button>
@@ -275,29 +284,109 @@ export default function RRHH() {
         </Row>
       )}
 
-      <Modal isOpen={modalEmpleado} toggle={() => setModalEmpleado(false)}>
+      
+      <Modal isOpen={modalEmpleado}
+        toggle={() => setModalEmpleado(false)}
+        centered
+      >
         <Form onSubmit={guardarEmpleado}>
-          <ModalHeader toggle={() => setModalEmpleado(false)}>Nuevo empleado</ModalHeader>
+          <ModalHeader toggle={() => setModalEmpleado(false)}>
+            Nuevo empleado y cuenta de acceso
+          </ModalHeader>
           <ModalBody>
+            <h6 className="fw-bold mb-3">
+              Datos personales y laborales
+            </h6>
             {[
               ['nombre', 'Nombre completo', 'text'],
               ['documento', 'Documento', 'text'],
               ['telefono', 'Teléfono', 'text'],
-              ['correo', 'Correo', 'email'],
+              ['correo', 'Correo electrónico de acceso', 'email'],
               ['cargo', 'Cargo', 'text'],
               ['fechaContratacion', 'Fecha de contratación', 'date'],
               ['salarioBase', 'Salario mensual', 'number'],
             ].map(([clave, etiqueta, tipo]) => (
-              <FormGroup key={clave}><Label>{etiqueta}</Label>
-                <Input type={tipo} required={!['telefono', 'correo'].includes(clave)}
-                  min={tipo === 'number' ? '0' : undefined} step={tipo === 'number' ? '0.01' : undefined}
-                  value={empleado[clave]} onChange={(e) => setEmpleado({ ...empleado, [clave]: e.target.value })} />
+              <FormGroup key={clave}>
+                <Label>{etiqueta}</Label>
+                <Input
+                  type={tipo}
+                  required={clave !== 'telefono'}
+                  min={tipo === 'number' ? '0' : undefined}
+                  step={tipo === 'number' ? '0.01' : undefined}
+                  value={empleado[clave]}
+                  onChange={(e) =>
+                    setEmpleado({
+                      ...empleado,
+                      [clave]: e.target.value
+                    })
+                  }
+                />
               </FormGroup>
             ))}
+            <hr />
+            <h6 className="fw-bold mb-3">
+              Credenciales de acceso
+            </h6>
+            <FormGroup>
+              <Label>Rol del usuario</Label>
+              <Input
+                type="select"
+                required
+                value={empleado.rolNombre}
+                onChange={(e) =>
+                  setEmpleado({
+                    ...empleado,
+                    rolNombre: e.target.value
+                  })
+                }
+              >
+                <option value="">Seleccionar rol</option>
+                <option value="ADMINISTRADOR">Administrador</option>
+                <option value="GERENTE">Gerente</option>
+                <option value="CAJERO">Cajero</option>
+                <option value="COCINERO">Cocinero</option>
+              </Input>
+            </FormGroup>
+            <FormGroup>
+              <Label>Contraseña inicial</Label>
+              <Input
+                type="password"
+                required
+                minLength={8}
+                maxLength={72}
+                autoComplete="new-password"
+                value={empleado.clave}
+                onChange={(e) =>
+                  setEmpleado({
+                    ...empleado,
+                    clave: e.target.value
+                  })
+                }
+              />
+              <small className="text-muted">
+                Debe contener al menos 8 caracteres.
+                Se almacenará mediante cifrado hash.
+              </small>
+            </FormGroup>
           </ModalBody>
           <ModalFooter>
-            <Button color="secondary" type="button" onClick={() => setModalEmpleado(false)}>Cancelar</Button>
-            <Button color="primary" type="submit" disabled={enviando}>Guardar</Button>
+            <Button
+              color="secondary"
+              type="button"
+              onClick={() => {
+                setModalEmpleado(false)
+                setEmpleado(EMPLEADO_VACIO)
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              color="primary"
+              type="submit"
+              disabled={enviando}
+            >
+              {enviando ? 'Registrando...' : 'Crear empleado y usuario'}
+            </Button>
           </ModalFooter>
         </Form>
       </Modal>

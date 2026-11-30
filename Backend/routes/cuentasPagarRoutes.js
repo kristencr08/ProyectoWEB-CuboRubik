@@ -11,7 +11,7 @@ const {
     registrarPago
 } = require('../controllers/cuentasPagarController');
 
-router.use(verificarToken, permitirRoles('ADMINISTRADOR', 'GERENTE'));
+router.use(verificarToken, permitirRoles('GERENTE'));
 
 // GET /api/cuentas-por-pagar
 router.get('/', obtenerCuentas);

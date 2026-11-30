@@ -1,5 +1,6 @@
 
 const pool = require('../../DB/db');
+const bcrypt = require('bcryptjs');
 
 // UTILIDADES GENERALES
 const crearError = (mensaje, status = 400) => {
@@ -289,61 +290,139 @@ const calcularNominaEmpleado = ({
 // 1. REGISTRAR EMPLEADO
 const registrarEmpleado = async ({
   sucursalId,
-  usuarioId = null,
   nombre,
   documento,
   telefono = null,
-  correo = null,
+  correo,
   cargo,
   fechaContratacion,
-  salarioBase
+  salarioBase,
+  clave,
+  rolNombre
 }) => {
+  const client = await pool.connect();
   try {
-    const resultado = await pool.query(
-      `INSERT INTO core.empleados (
-        sucursal_id,
-        usuario_id,
-        nombre,
-        documento,
-        telefono,
-        correo,
-        cargo,
-        fecha_contratacion,
-        salario_base
-      )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      RETURNING *`,
+    await client.query('BEGIN');
+
+    // -----------------------------------------------------
+    // 1. VALIDAR QUE EL ROL EXISTA Y ESTÉ ACTIVO
+    // -----------------------------------------------------
+    const nombreRol = rolNombre.trim().toUpperCase();
+    const rol = await client.query(
+      `SELECT rol_id, nombre
+       FROM core.roles
+       WHERE UPPER(nombre) = $1
+         AND activo = TRUE`,
+      [nombreRol]
+    );
+    if (rol.rowCount === 0) {
+      throw crearError(
+        'El rol seleccionado no existe o está inactivo.',
+        400
+      );
+    }
+
+    // -----------------------------------------------------
+    // 2. GENERAR HASH DE CONTRASEÑA
+    // -----------------------------------------------------
+    const passwordHash = await bcrypt.hash(clave, 12);
+
+    // -----------------------------------------------------
+    // 3. CREAR CUENTA DE USUARIO
+    // -----------------------------------------------------
+    const usuario = await client.query(
+      `INSERT INTO core.usuarios (
+          sucursal_id,
+          rol_id,
+          nombre,
+          correo,
+          password_hash
+       )
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING
+          usuario_id,
+          sucursal_id,
+          rol_id,
+          nombre,
+          correo,
+          activo`,
       [
         sucursalId,
-        usuarioId,
+        rol.rows[0].rol_id,
+        nombre.trim(),
+        correo.trim().toLowerCase(),
+        passwordHash
+      ]
+    );
+    const usuarioCreado = usuario.rows[0];
+
+    // -----------------------------------------------------
+    // 4. CREAR REGISTRO LABORAL
+    // -----------------------------------------------------
+    const empleado = await client.query(
+      `INSERT INTO core.empleados (
+          sucursal_id,
+          usuario_id,
+          nombre,
+          documento,
+          telefono,
+          correo,
+          cargo,
+          fecha_contratacion,
+          salario_base
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       RETURNING
+          empleado_id,
+          sucursal_id,
+          usuario_id,
+          nombre,
+          documento,
+          telefono,
+          correo,
+          cargo,
+          fecha_contratacion,
+          salario_base,
+          activo`,
+      [
+        sucursalId,
+        usuarioCreado.usuario_id,
         nombre.trim(),
         documento.trim(),
-        telefono,
-        correo,
+        telefono ? telefono.trim() : null,
+        correo.trim().toLowerCase(),
         cargo.trim(),
         fechaContratacion,
         salarioBase
       ]
     );
 
-    return resultado.rows[0];
+    // -----------------------------------------------------
+    // 5. CONFIRMAR TRANSACCIÓN
+    // -----------------------------------------------------
+    await client.query('COMMIT');
+    return {
+      ...empleado.rows[0],
+      rol: nombreRol
+    };
 
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') {
       throw crearError(
-        'El documento o usuario ya está asociado a otro empleado.',
+        'El correo o documento ya está registrado. Verifique los datos.',
         409
       );
     }
-
     if (error.code === '23503') {
       throw crearError(
-        'La sucursal o el usuario indicado no existe.',
+        'La sucursal, el usuario o el rol indicado no existe.',
         400
       );
     }
-
     throw error;
+  } finally {
+    client.release();
   }
 };
 
@@ -431,9 +510,8 @@ const crearPlanilla = async ({
         observaciones
       ]
     );
-
     return resultado.rows[0];
-
+  
   } catch (error) {
     if (error.code === '23505') {
       throw crearError(
@@ -441,14 +519,12 @@ const crearPlanilla = async ({
         409
       );
     }
-
     if (error.code === '23503') {
       throw crearError(
         'La sucursal indicada no existe.',
         400
       );
     }
-
     throw error;
   }
 };

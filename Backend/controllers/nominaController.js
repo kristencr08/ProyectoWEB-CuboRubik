@@ -68,16 +68,13 @@ const obtenerContextoSucursal = async (req) => {
 const registrarEmpleado = async (req, res) => {
     try {
         const sucursal = await obtenerContextoSucursal(req);
-
-        // La sucursal del token sustituye cualquier valor enviado
-        // desde el frontend.
+        // La sucursal siempre procede del token.
+        // No se acepta una sucursal arbitraria del frontend.
         const datos = {
             ...req.body,
             sucursalId: sucursal.sucursal_id
         };
-
         const validacion = validarEmpleado(datos);
-
         if (!validacion.valido) {
             return res.status(400).json({
                 ok: false,
@@ -89,13 +86,11 @@ const registrarEmpleado = async (req, res) => {
             ...datos,
             sucursalId: sucursal.sucursal_id
         });
-
         return res.status(201).json({
             ok: true,
-            mensaje: 'Empleado registrado correctamente.',
+            mensaje: 'Empleado y cuenta de usuario registrados correctamente.',
             empleado
         });
-
     } catch (error) {
         return manejarError(res, error);
     }

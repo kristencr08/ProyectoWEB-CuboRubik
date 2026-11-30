@@ -17,7 +17,12 @@ const { permitirRoles } = require('../middlewares/rolMiddleware');
 
 // RUTAS DE EMPLEADOS
 // Registrar un empleado
-router.post('/empleados', verificarToken, registrarEmpleado);
+router.post(
+    '/empleados',
+    verificarToken,
+    permitirRoles('ADMINISTRADOR'),
+    registrarEmpleado
+);
 // Obtener empleados de una sucursal
 router.get(
     '/empleados/sucursal/:sucursalId',
