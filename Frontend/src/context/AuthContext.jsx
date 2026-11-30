@@ -47,6 +47,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     cancelarInicioSesion()
+    sessionStorage.clear()
     setUser(null)
   }
 

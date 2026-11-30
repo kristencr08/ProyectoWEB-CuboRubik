@@ -7,6 +7,7 @@ import { api } from '../api/client'
 import { money, nombreDocumento } from '../utils/formato'
 import { soloDocumento, soloTelefono, validarCliente } from '../utils/validaciones'
 import { imagenDeProducto } from '../utils/imagenesProductos'
+import { useEstadoPersistente } from '../utils/useEstadoPersistente'
 
 
 const IVA = 0.13 // Solo para mostrar el total estimado; el backend calcula el valor real.
@@ -18,13 +19,13 @@ export default function POS() {
   const [turno, setTurno] = useState(null) // { abierto: true/false }
   const [cargando, setCargando] = useState(true)
 
-  const [categoria, setCategoria] = useState('Todas')
+  const [categoria, setCategoria] = useState('Todos')
   const [busqueda, setBusqueda] = useState('')
-  const [carrito, setCarrito] = useState([]) // [{ producto, cantidad }]
+  const [carrito, setCarrito] = useEstadoPersistente('pos_carrito', []) // [{ producto, cantidad }]
 
-  const [tipoDocumento, setTipoDocumento] = useState('FACTURA') // FACTURA | CCF
-  const [clienteId, setClienteId] = useState('')
-  const [metodoPago, setMetodoPago] = useState('EFECTIVO')
+  const [tipoDocumento, setTipoDocumento] = useEstadoPersistente('pos_tipoDoc', 'FACTURA') // FACTURA | CCF
+  const [clienteId, setClienteId] = useEstadoPersistente('pos_clienteId', '')
+  const [metodoPago, setMetodoPago] = useEstadoPersistente('pos_metodoPago', 'EFECTIVO')
 
   const [mensaje, setMensaje] = useState(null) // { color, texto }
   const [enviando, setEnviando] = useState(false)
@@ -58,13 +59,13 @@ export default function POS() {
   }, [carrito, tipoDocumento, clienteId, metodoPago])
 
   const categorias = useMemo(
-    () => ['Todas', ...new Set(productos.map((p) => p.categoria).filter(Boolean))],
+    () => ['Todos', ...new Set(productos.map((p) => p.categoria).filter(Boolean))],
     [productos]
   )
 
   const visibles = productos.filter(
     (p) =>
-      (categoria === 'Todas' || p.categoria === categoria) &&
+      (categoria === 'Todos' || p.categoria === categoria) &&
       p.nombre.toLowerCase().includes(busqueda.toLowerCase())
   )
 
@@ -310,7 +311,7 @@ export default function POS() {
               )}
 
               <FormGroup>
-                <Label className="small mb-1">Método de pago</Label>
+                <Label className="small mb-1">Metodo de pago</Label>
                 <Input type="select" value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
                   <option value="EFECTIVO">Efectivo</option>
                   <option value="TARJETA">Tarjeta</option>
@@ -357,7 +358,7 @@ export default function POS() {
                 maxLength={17}
                 
               />
-              <small className="text-muted">DUI de 9 dígitos o NIT de 14 dígitos.</small>
+              <small className="text-muted">DUI de 9 digitos o NIT de 14 dígitos.</small>
             </FormGroup>
             <FormGroup>
               <Label className="small mb-1">Teléfono (opcional)</Label>
