@@ -43,7 +43,7 @@ export const GRUPOS = [
         to: '/inventario',
         label: 'Inventario',
         icono: 'bi-box-seam',
-        roles: [...ADMIN_GERENTE, 'COCINERO']
+        roles: [...ADMIN_GERENTE, 'COCINERO', 'CAJERO']
       },
       {
         to: '/recetas',

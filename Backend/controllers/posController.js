@@ -541,8 +541,10 @@ const crearPedido = async (req, res) => {
 
     // -----------------------------------------------------
     // REGISTRAR VENTA PENDIENTE
-    // CORREGIDO: SE ELIMINÓ estado_pedido
-    // PORQUE NO EXISTE EN core.ventas
+    // estado_pedido SÍ existe en core.ventas (migración 22,
+    // DB/schema/22_integracion_pedidos_entregas.sql). Si tu
+    // base da "column estado_pedido does not exist", es que
+    // esa migración no se aplicó: corré ese archivo en pgAdmin.
     // -----------------------------------------------------
 
     const ventaResult = await client.query(
@@ -553,7 +555,8 @@ const crearPedido = async (req, res) => {
           porcentaje_iva,
           iva,
           total,
-          estado
+          estado,
+          estado_pedido
        )
        VALUES (
           $1,
@@ -562,7 +565,8 @@ const crearPedido = async (req, res) => {
           13.00,
           $4,
           $5,
-          'PENDIENTE'
+          'PENDIENTE',
+          'PENDIENTE_PAGO'
        )
        RETURNING venta_id`,
       [

@@ -11,15 +11,20 @@ const {
     cambiarEstado
 } = require('../controllers/recetasController');
 
-const gestionRecetas = permitirRoles('GERENTE', 'COCINERO');
+// El frontend (Recetas.jsx) solo muestra los botones de crear/editar/activar
+// a ADMINISTRADOR y GERENTE. Este middleware tiene que coincidir con eso,
+// si no, el admin ve el botón pero el backend le responde 403.
+const gestionRecetas = permitirRoles('ADMINISTRADOR', 'GERENTE');
 
-// GET /api/recetas
+// GET /api/recetas  (cualquier usuario autenticado puede consultar)
 router.get('/', verificarToken, obtenerRecetas);
+
 // GET /api/recetas/:productoId
 router.get('/:productoId', verificarToken, obtenerRecetaPorProducto);
-// PUT /api/recetas/:productoId  (crear o reemplazar)
-router.get('/', verificarToken, gestionRecetas, obtenerRecetas);
-router.get('/:productoId', verificarToken, gestionRecetas, obtenerRecetaPorProducto);
+
+// PUT /api/recetas/:productoId  (crear o reemplazar receta completa)
+router.put('/:productoId', verificarToken, gestionRecetas, guardarReceta);
+
 // PATCH /api/recetas/:productoId/estado
 router.patch('/:productoId/estado', verificarToken, gestionRecetas, cambiarEstado);
 
