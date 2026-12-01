@@ -3,8 +3,9 @@ const {
   obtenerSucursalSeleccionada
 } = require('../services/contextoService');
 
+
 // =========================================================
-// 1. OBTENER PRODUCTOS
+// 1. OBTENER PRODUCTOS Y ESTADO DE EXISTENCIAS PARA EL POS
 // =========================================================
 const obtenerProductos = async (req, res) => {
   try {
@@ -13,38 +14,139 @@ const obtenerProductos = async (req, res) => {
       req.usuario.id,
       Number(req.usuario.sucursal_id)
     );
+
     const sucursalId = Number(sucursal.sucursal_id);
 
     const result = await pool.query(
-      `SELECT p.*, c.nombre AS categoria,
+      `SELECT
+          p.*,
+          c.nombre AS categoria,
+
+          CASE
+            WHEN UPPER(p.tipo_producto) = 'DIRECTO'
+              THEN FLOOR(COALESCE(ep.cantidad, 0))::INTEGER
+
+            ELSE COALESCE((
+              SELECT MIN(
+                FLOOR(
+                  COALESCE(ei.cantidad, 0) /
+                  NULLIF(dr.cantidad / NULLIF(r.cantidad_producida, 0), 0)
+                )
+              )::INTEGER
+              FROM core.recetas r
+              JOIN core.detalle_recetas dr
+                ON dr.receta_id = r.receta_id
+              LEFT JOIN core.existencias_ingredientes ei
+                ON ei.ingrediente_id = dr.ingrediente_id
+               AND ei.sucursal_id = $1
+              WHERE r.producto_id = p.producto_id
+                AND r.activo = TRUE
+            ), 0)
+          END AS disponible,
+
+          CASE
+            WHEN UPPER(p.tipo_producto) = 'DIRECTO'
+              THEN COALESCE(ep.stock_minimo, 0)
+            ELSE COALESCE((
+              SELECT MIN(ei.stock_minimo)
+              FROM core.recetas r
+              JOIN core.detalle_recetas dr
+                ON dr.receta_id = r.receta_id
+              JOIN core.existencias_ingredientes ei
+                ON ei.ingrediente_id = dr.ingrediente_id
+               AND ei.sucursal_id = $1
+              WHERE r.producto_id = p.producto_id
+                AND r.activo = TRUE
+            ), 0)
+          END AS stock_minimo,
+
+          CASE
+            WHEN UPPER(p.tipo_producto) = 'DIRECTO'
+              THEN COALESCE(ep.cantidad, 0)
+            ELSE COALESCE((
+              SELECT MIN(
+                FLOOR(
+                  COALESCE(ei.cantidad, 0) /
+                  NULLIF(dr.cantidad / NULLIF(r.cantidad_producida, 0), 0)
+                )
+              )
+              FROM core.recetas r
+              JOIN core.detalle_recetas dr
+                ON dr.receta_id = r.receta_id
+              LEFT JOIN core.existencias_ingredientes ei
+                ON ei.ingrediente_id = dr.ingrediente_id
+               AND ei.sucursal_id = $1
+              WHERE r.producto_id = p.producto_id
+                AND r.activo = TRUE
+            ), 0)
+          END AS stock_actual,
+
+          CASE
+            WHEN UPPER(p.tipo_producto) = 'DIRECTO'
+              THEN
+                CASE
+                  WHEN COALESCE(ep.cantidad, 0) <= 0
+                    THEN 'AGOTADO'
+                  WHEN COALESCE(ep.stock_minimo, 0) > 0
+                   AND ep.cantidad <= ep.stock_minimo
+                    THEN 'STOCK_BAJO'
+                  ELSE 'DISPONIBLE'
+                END
+            ELSE
               CASE
-                WHEN p.tipo_producto = 'DIRECTO'
-                  THEN FLOOR(COALESCE(ep.cantidad, 0))::INTEGER
-                ELSE COALESCE((
+                WHEN COALESCE((
                   SELECT MIN(
-                           FLOOR(COALESCE(ei.cantidad, 0)
-                                 / (dr.cantidad / r.cantidad_producida))
-                         )::INTEGER
+                    FLOOR(
+                      COALESCE(ei.cantidad, 0) /
+                      NULLIF(dr.cantidad / NULLIF(r.cantidad_producida, 0), 0)
+                    )
+                  )
                   FROM core.recetas r
-                  JOIN core.detalle_recetas dr ON dr.receta_id = r.receta_id
+                  JOIN core.detalle_recetas dr
+                    ON dr.receta_id = r.receta_id
                   LEFT JOIN core.existencias_ingredientes ei
-                         ON ei.ingrediente_id = dr.ingrediente_id
-                        AND ei.sucursal_id = $1
+                    ON ei.ingrediente_id = dr.ingrediente_id
+                   AND ei.sucursal_id = $1
                   WHERE r.producto_id = p.producto_id
                     AND r.activo = TRUE
-                ), 0)
-              END AS disponible
+                ), 0) <= 0
+                  THEN 'AGOTADO'
+                WHEN EXISTS (
+                  SELECT 1
+                  FROM core.recetas r
+                  JOIN core.detalle_recetas dr
+                    ON dr.receta_id = r.receta_id
+                  JOIN core.existencias_ingredientes ei
+                    ON ei.ingrediente_id = dr.ingrediente_id
+                   AND ei.sucursal_id = $1
+                  WHERE r.producto_id = p.producto_id
+                    AND r.activo = TRUE
+                    AND ei.stock_minimo > 0
+                    AND ei.cantidad <= ei.stock_minimo
+                )
+                  THEN 'STOCK_BAJO'
+                ELSE 'DISPONIBLE'
+              END
+          END AS estado_stock
+
        FROM core.productos p
-       LEFT JOIN core.categorias c ON p.categoria_id = c.categoria_id
+
+       LEFT JOIN core.categorias c
+         ON p.categoria_id = c.categoria_id
+
        LEFT JOIN core.existencias_productos ep
-              ON ep.producto_id = p.producto_id
-             AND ep.sucursal_id = $1
+         ON ep.producto_id = p.producto_id
+        AND ep.sucursal_id = $1
+
        WHERE p.activo = TRUE
        ORDER BY p.nombre`,
       [sucursalId]
     );
 
-    return res.status(200).json({ ok: true, productos: result.rows });
+    return res.status(200).json({
+      ok: true,
+      productos: result.rows
+    });
 
   } catch (error) {
     console.error('Error al cargar productos:', error);
@@ -57,6 +159,7 @@ const obtenerProductos = async (req, res) => {
     });
   }
 };
+
 
 
 // =========================================================

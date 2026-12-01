@@ -131,8 +131,8 @@ const movimientoCaja = async (req, res) => {
     console.error('Error al registrar movimiento:', error.message);
 
     const esAccesoDenegado =
-      error.message ===
-      'No puedes registrar movimientos en un turno asignado a otro cajero.';
+      error.message.includes('No puedes registrar movimientos') ||
+      error.message.includes('No tienes permisos');
 
     return res.status(esAccesoDenegado ? 403 : 400).json({
       ok: false,
@@ -142,7 +142,7 @@ const movimientoCaja = async (req, res) => {
 };
 
 
-// 3. SOLICITAR CIERRE DE CAJA
+// 3. CIERRE DEFINITIVO DE CAJA
 const solicitudCierreCaja = async (req, res) => {
   try {
     const usuarioId = req.usuario.id;
@@ -160,7 +160,7 @@ const solicitudCierreCaja = async (req, res) => {
     if (!validacion.valido) {
       return res.status(400).json({
         ok: false,
-        mensaje: 'Los datos de la solicitud de cierre no son válidos.',
+        mensaje: 'Los datos del cierre no son válidos.',
         errores: validacion.errores
       });
     }
@@ -177,14 +177,19 @@ const solicitudCierreCaja = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      mensaje: 'Solicitud de cierre registrada. Pendiente de autorización.',
-      solicitud: resultado
+      mensaje: 'Caja cerrada correctamente.',
+      cierre: resultado.cierre,
+      resumen: resultado.resumen
     });
 
   } catch (error) {
-    console.error('Error al solicitar cierre:', error.message);
+    console.error('Error al cerrar caja:', error.message);
 
-    return res.status(400).json({
+    const esAccesoDenegado =
+      error.message.includes('Solo el cajero asignado') ||
+      error.message.includes('No tienes permisos');
+
+    return res.status(esAccesoDenegado ? 403 : 400).json({
       ok: false,
       mensaje: error.message
     });
@@ -192,7 +197,8 @@ const solicitudCierreCaja = async (req, res) => {
 };
 
 
-// 4. AUTORIZAR CIERRE DE CAJA
+// 4. AUTORIZAR CIERRE ANTIGUO
+// Se mantiene para compatibilidad con turnos pendientes anteriores.
 const autorizacionCierreCaja = async (req, res) => {
   try {
     const usuarioId = req.usuario.id;

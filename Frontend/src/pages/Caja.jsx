@@ -11,7 +11,11 @@ import { money } from '../utils/formato'
 const ES_GESTION = ['ADMINISTRADOR', 'GERENTE']
 
 export default function Caja() {
+
+  console.log('CAJA COMPONENTE EJECUTADO')
   const { user } = useAuth()
+  console.log('USUARIO AUTENTICADO:', user)
+
   const puedeGestionar = ES_GESTION.includes(String(user?.rol).toUpperCase())
 
   const [contexto, setContexto] = useState(null)
@@ -161,7 +165,7 @@ export default function Caja() {
     )
   }
 
-  const solicitarCierre = (e) => {
+  const cerrarTurno = (e) => {
     e.preventDefault()
 
     ejecutar(
@@ -171,7 +175,7 @@ export default function Caja() {
         bitcoinContado: Number(cierre.bitcoinContado),
         chivoWalletContado: Number(cierre.chivoWalletContado),
       }),
-      'Solicitud de cierre enviada al gerente.',
+      'Turno cerrado correctamente. Se ha guardado el resumen de los cuatro métodos de pago.',
     )
   }
 
@@ -187,10 +191,24 @@ export default function Caja() {
     (t) => t.estado === 'PENDIENTE_CIERRE'
   ) || []
 
-  // El cajero solamente puede operar en sus propios turnos.
   const misTurnosAbiertos = abiertos.filter(
     (t) => String(t.cajero_id) === String(user?.id)
   )
+
+
+console.log('USUARIO ACTUAL:', JSON.stringify(user, null, 2))
+console.log(
+  'TURNOS RECIBIDOS:',
+  JSON.stringify(abiertos, null, 2)
+)
+console.log('ID DEL USUARIO:', user?.id)
+console.log(
+  'ID DEL CAJERO ASIGNADO:',
+  abiertos.map(t => t.cajero_id)
+)
+console.log('MIS TURNOS:', JSON.stringify(misTurnosAbiertos, null, 2))
+
+
 
   return (
     <div>
@@ -238,7 +256,7 @@ export default function Caja() {
         <Col md={4}>
           <Card>
             <CardBody>
-              <div className="text-muted small">Pendientes de cierre</div>
+              <div className="text-muted small">Pendientes de cierre anterior</div>
               <div className="fs-4 text-warning">{pendientes.length}</div>
             </CardBody>
           </Card>
@@ -269,10 +287,7 @@ export default function Caja() {
                       <option value="">Seleccione un cajero</option>
 
                       {contexto?.cajeros?.map((c) => (
-                        <option
-                          key={c.usuario_id}
-                          value={c.usuario_id}
-                        >
+                        <option key={c.usuario_id} value={c.usuario_id}>
                           {c.nombre}
                         </option>
                       ))}
@@ -304,6 +319,7 @@ export default function Caja() {
                       type="number"
                       min="0"
                       step="0.01"
+                      required
                       value={apertura.montoInicial}
                       onChange={(e) =>
                         setApertura({
@@ -335,7 +351,7 @@ export default function Caja() {
           <Col lg={7}>
             <Card className="h-100">
               <CardBody>
-                <h5>Solicitudes pendientes</h5>
+                <h5>Solicitudes pendientes anteriores</h5>
 
                 {pendientes.length === 0 ? (
                   <div className="text-muted">
@@ -359,7 +375,6 @@ export default function Caja() {
                             <td>{t.cajero || 'Sin asignar'}</td>
                             <td>{money(t.efectivo_contado)}</td>
                             <td>{money(t.tarjeta_contada)}</td>
-
                             <td className="text-end">
                               <Button
                                 size="sm"
@@ -368,7 +383,7 @@ export default function Caja() {
                                 onClick={() =>
                                   ejecutar(
                                     () => api.autorizarCierreCaja(t.turno_id),
-                                    'Cierre autorizado y caja cerrada.',
+                                    'Cierre anterior autorizado y caja cerrada.',
                                   )
                                 }
                               >
@@ -407,6 +422,7 @@ export default function Caja() {
                           turnoId: e.target.value,
                         })
                       }
+                      required
                     >
                       {!misTurnosAbiertos.length && (
                         <option value="">
@@ -415,10 +431,7 @@ export default function Caja() {
                       )}
 
                       {misTurnosAbiertos.map((t) => (
-                        <option
-                          key={t.turno_id}
-                          value={t.turno_id}
-                        >
+                        <option key={t.turno_id} value={t.turno_id}>
                           {t.tipo_turno || 'Turno'} - #{t.turno_id}
                         </option>
                       ))}
@@ -454,6 +467,7 @@ export default function Caja() {
                           type="number"
                           min="0.01"
                           step="0.01"
+                          required
                           value={movimiento.monto}
                           onChange={(e) =>
                             setMovimiento({
@@ -477,6 +491,8 @@ export default function Caja() {
                           descripcion: e.target.value,
                         })
                       }
+                      minLength={3}
+                      required
                     />
                   </FormGroup>
 
@@ -492,7 +508,7 @@ export default function Caja() {
                       enviando
                     }
                   >
-                    Registrar
+                    Registrar movimiento
                   </Button>
                 </Form>
               </CardBody>
@@ -502,9 +518,15 @@ export default function Caja() {
           <Col lg={6}>
             <Card>
               <CardBody>
-                <h5>Solicitar cierre</h5>
+                <h5>Cierre de turno</h5>
 
-                <Form onSubmit={solicitarCierre}>
+                <Alert color="info">
+                  Registra el total contado de cada método de pago.
+                  Al confirmar, el turno quedará cerrado y no podrás
+                  registrar más ventas ni movimientos en él.
+                </Alert>
+
+                <Form onSubmit={cerrarTurno}>
                   <FormGroup>
                     <Label>Mi turno abierto</Label>
 
@@ -517,14 +539,12 @@ export default function Caja() {
                           turnoId: e.target.value,
                         })
                       }
+                      required
                     >
                       <option value="">Seleccione su turno</option>
 
                       {misTurnosAbiertos.map((t) => (
-                        <option
-                          key={t.turno_id}
-                          value={t.turno_id}
-                        >
+                        <option key={t.turno_id} value={t.turno_id}>
                           {t.tipo_turno || 'Turno'} - #{t.turno_id}
                         </option>
                       ))}
@@ -532,10 +552,10 @@ export default function Caja() {
                   </FormGroup>
 
                   {[
-                    ['efectivoContado', 'Efectivo contado'],
-                    ['tarjetaContada', 'Tarjeta contada'],
-                    ['bitcoinContado', 'Bitcoin contado'],
-                    ['chivoWalletContado', 'Chivo Wallet contado'],
+                    ['efectivoContado', 'Total en efectivo'],
+                    ['tarjetaContada', 'Total en tarjeta'],
+                    ['bitcoinContado', 'Total en Bitcoin'],
+                    ['chivoWalletContado', 'Total en Chivo Wallet'],
                   ].map(([clave, etiqueta]) => (
                     <FormGroup key={clave}>
                       <Label>{etiqueta}</Label>
@@ -544,6 +564,7 @@ export default function Caja() {
                         type="number"
                         min="0"
                         step="0.01"
+                        required
                         value={cierre[clave]}
                         onChange={(e) =>
                           setCierre({
@@ -556,17 +577,20 @@ export default function Caja() {
                   ))}
 
                   <Button
-                    color="warning"
+                    color="danger"
                     type="submit"
                     disabled={
                       !cierre.turnoId ||
                       !misTurnosAbiertos.some(
                         (t) => String(t.turno_id) === String(cierre.turnoId)
                       ) ||
+                      Object.entries(cierre)
+                        .filter(([clave]) => clave !== 'turnoId')
+                        .some(([, valor]) => valor === '') ||
                       enviando
                     }
                   >
-                    Solicitar cierre
+                    {enviando ? 'Cerrando turno...' : 'Cerrar turno definitivamente'}
                   </Button>
                 </Form>
               </CardBody>
