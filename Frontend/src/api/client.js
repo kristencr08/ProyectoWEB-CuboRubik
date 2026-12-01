@@ -101,6 +101,14 @@ export const api = {
   autorizarCierreCaja: (turnoId, datos = {}) =>
     request(`/caja/${turnoId}/autorizar-cierre`, { method: 'POST', body: datos }),
 
+  // Pedidos del POS: cobro y entrega (descuenta el stock al cobrar)
+  pedidosPendientesPago: () => request('/caja/pedidos-pendientes'),
+  pagarPedido: (ventaId, datos) =>
+    request(`/caja/${ventaId}/pagar`, { method: 'POST', body: datos }),
+  pedidosListosEntrega: () => request('/caja/pedidos-listos-entrega'),
+  entregarPedido: (ventaId) =>
+    request(`/caja/${ventaId}/entregar`, { method: 'POST', body: {} }),
+
   // RRHH y nómina
   empleados: (sucursalId) => request(`/nomina/empleados/sucursal/${sucursalId}`),
   crearEmpleado: (datos) => request('/nomina/empleados', { method: 'POST', body: datos }),
