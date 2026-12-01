@@ -10,7 +10,7 @@ const {
     actualizarProveedor
 } = require('../controllers/proveedoresController');
 
-const gestionCompras = permitirRoles('ADMINISTRADOR', 'GERENTE');
+const gestionCompras = permitirRoles('GERENTE');
 
 // GET /api/proveedores
 router.get('/', verificarToken, gestionCompras, obtenerProveedores);

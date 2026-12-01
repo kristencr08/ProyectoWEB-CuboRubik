@@ -1,3 +1,4 @@
+
 // SERVICIO DE COMPRAS
 const pool = require('../../DB/db');
 const { crearError } = require('../utils/errores');
@@ -50,17 +51,21 @@ const crearCompra = async ({
 
     const documento = numeroDocumento.trim();
 
+    // El documento puede repetirse entre sucursales,
+    // pero no dentro de la misma sucursal para el mismo proveedor.
     const duplicada = await client.query(
       `SELECT 1
        FROM core.compras
-       WHERE proveedor_id = $1 AND numero_documento = $2`,
-      [proveedorId, documento]
+       WHERE proveedor_id = $1
+         AND numero_documento = $2
+         AND sucursal_id = $3`,
+      [proveedorId, documento, sucursalId]
     );
 
     if (duplicada.rowCount > 0) {
       throw crearError(
         409,
-        'Ya existe una compra con ese número de documento para este proveedor'
+        'Ya existe una compra con ese número de documento para este proveedor en esta sucursal'
       );
     }
 
@@ -171,15 +176,15 @@ const recibirCompra = async ({ compraId, sucursalId, usuarioId }) => {
   try {
     await client.query('BEGIN');
 
-    // FOR UPDATE: si dos personas intentan recibir la misma compra a la vez,
-    // la segunda espera y luego la ve como RECIBIDA (no duplica el stock).
+    // Bloquea y busca la compra únicamente dentro de la sucursal seleccionada.
     const compraResultado = await client.query(
       `SELECT compra_id, proveedor_id, sucursal_id, numero_documento,
               total, dias_credito, estado
        FROM core.compras
        WHERE compra_id = $1
+         AND sucursal_id = $2
        FOR UPDATE`,
-      [compraId]
+      [compraId, sucursalId]
     );
 
     if (compraResultado.rowCount === 0) {
@@ -187,10 +192,6 @@ const recibirCompra = async ({ compraId, sucursalId, usuarioId }) => {
     }
 
     const compra = compraResultado.rows[0];
-
-    if (String(compra.sucursal_id) !== String(sucursalId)) {
-      throw crearError(403, 'La compra pertenece a otra sucursal');
-    }
 
     if (compra.estado !== 'PENDIENTE') {
       throw crearError(
@@ -252,8 +253,9 @@ const recibirCompra = async ({ compraId, sucursalId, usuarioId }) => {
       `UPDATE core.compras
        SET estado = 'RECIBIDA',
            fecha_recepcion = CURRENT_TIMESTAMP
-       WHERE compra_id = $1`,
-      [compraId]
+       WHERE compra_id = $1
+         AND sucursal_id = $2`,
+      [compraId, sucursalId]
     );
 
     // Cuenta por pagar: vence "dias_credito" días después de la recepción
@@ -304,12 +306,14 @@ const anularCompra = async ({ compraId, sucursalId, motivo }) => {
   try {
     await client.query('BEGIN');
 
+    // Busca y bloquea la compra únicamente dentro de la sucursal seleccionada.
     const resultado = await client.query(
       `SELECT sucursal_id, estado
        FROM core.compras
        WHERE compra_id = $1
+         AND sucursal_id = $2
        FOR UPDATE`,
-      [compraId]
+      [compraId, sucursalId]
     );
 
     if (resultado.rowCount === 0) {
@@ -317,10 +321,6 @@ const anularCompra = async ({ compraId, sucursalId, motivo }) => {
     }
 
     const compra = resultado.rows[0];
-
-    if (String(compra.sucursal_id) !== String(sucursalId)) {
-      throw crearError(403, 'La compra pertenece a otra sucursal');
-    }
 
     if (compra.estado !== 'PENDIENTE') {
       throw crearError(
@@ -335,8 +335,9 @@ const anularCompra = async ({ compraId, sucursalId, motivo }) => {
        SET estado = 'ANULADA',
            observaciones = CONCAT_WS(' | ', observaciones, $2::TEXT)
        WHERE compra_id = $1
+         AND sucursal_id = $3
        RETURNING compra_id, estado`,
-      [compraId, `ANULADA: ${motivo.trim()}`]
+      [compraId, `ANULADA: ${motivo.trim()}`, sucursalId]
     );
 
     await client.query('COMMIT');

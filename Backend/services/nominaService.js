@@ -1,4 +1,6 @@
+
 const pool = require('../../DB/db');
+const bcrypt = require('bcryptjs');
 
 // UTILIDADES GENERALES
 const crearError = (mensaje, status = 400) => {
@@ -9,8 +11,10 @@ const crearError = (mensaje, status = 400) => {
 
 const aCentavos = (cantidad) =>
   Math.round(Number(cantidad) * 100);
+
 const desdeCentavos = (centavos) =>
   Number((centavos / 100).toFixed(2));
+
 const redondear = (cantidad) =>
   Math.round((cantidad + Number.EPSILON) * 100) / 100;
 
@@ -18,6 +22,7 @@ const redondear = (cantidad) =>
 // CALCULAR SALARIO PROPORCIONAL
 const convertirFecha = (fecha) => {
   let texto;
+
   if (fecha instanceof Date) {
     if (Number.isNaN(fecha.getTime())) {
       throw crearError(
@@ -31,6 +36,7 @@ const convertirFecha = (fecha) => {
   } else {
     texto = String(fecha ?? '').slice(0, 10);
   }
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
     throw crearError(
       'Existe una fecha inválida en el cálculo de nómina.'
@@ -38,6 +44,7 @@ const convertirFecha = (fecha) => {
   }
 
   const convertida = new Date(`${texto}T00:00:00.000Z`);
+
   if (
     Number.isNaN(convertida.getTime()) ||
     convertida.toISOString().slice(0, 10) !== texto
@@ -46,6 +53,7 @@ const convertirFecha = (fecha) => {
       'Existe una fecha inválida en el cálculo de nómina.'
     );
   }
+
   return convertida;
 };
 
@@ -57,6 +65,7 @@ const calcularSalarioQuincenal = ({
   fechaFin
 }) => {
   const salario = Number(salarioMensual);
+
   if (!Number.isFinite(salario) || salario < 0) {
     throw crearError(
       'El salario mensual del empleado no es válido.'
@@ -66,11 +75,13 @@ const calcularSalarioQuincenal = ({
   const contratacion = convertirFecha(fechaContratacion);
   const inicio = convertirFecha(fechaInicio);
   const fin = convertirFecha(fechaFin);
+
   if (inicio > fin) {
     throw crearError(
       'El período de la planilla tiene fechas inválidas.'
     );
   }
+
   // Si fue contratado después de finalizar la quincena.
   if (contratacion > fin) {
     return 0;
@@ -79,16 +90,23 @@ const calcularSalarioQuincenal = ({
   // Primer día que corresponde pagar al empleado.
   const inicioTrabajado = contratacion > inicio ? contratacion : inicio;
   const milisegundosPorDia = 24 * 60 * 60 * 1000;
-  const diasPeriodo = Math.floor((fin - inicio) / milisegundosPorDia) + 1;
-  const diasTrabajados = Math.floor((fin - inicioTrabajado) / milisegundosPorDia) + 1;
+
+  const diasPeriodo =
+    Math.floor((fin - inicio) / milisegundosPorDia) + 1;
+
+  const diasTrabajados =
+    Math.floor((fin - inicioTrabajado) / milisegundosPorDia) + 1;
+
   if (diasPeriodo <= 0 || diasTrabajados <= 0) {
     throw crearError(
       'No fue posible determinar los días trabajados.'
     );
   }
+
   // El salario mensual se divide en dos quincenas y se prorratea
   // según los días trabajados dentro de la quincena.
   const salarioQuincenal = salario / 2;
+
   return redondear(
     salarioQuincenal * (diasTrabajados / diasPeriodo)
   );
@@ -99,6 +117,7 @@ const calcularSalarioQuincenal = ({
 const obtenerFechaPago = (fechaInicio, fechaFin) => {
   const inicio = new Date(`${fechaInicio}T00:00:00Z`);
   const fin = new Date(`${fechaFin}T00:00:00Z`);
+
   const diaInicio = inicio.getUTCDate();
   const diaFin = fin.getUTCDate();
 
@@ -111,6 +130,7 @@ const obtenerFechaPago = (fechaInicio, fechaFin) => {
   ) {
     const pago = new Date(inicio);
     pago.setUTCDate(16);
+
     return pago.toISOString().slice(0, 10);
   }
 
@@ -123,6 +143,7 @@ const obtenerFechaPago = (fechaInicio, fechaFin) => {
         0
       )
     ).getUTCDate();
+
     if (diaFin === ultimoDia) {
       const pago = new Date(
         Date.UTC(
@@ -131,9 +152,11 @@ const obtenerFechaPago = (fechaInicio, fechaFin) => {
           1
         )
       );
+
       return pago.toISOString().slice(0, 10);
     }
   }
+
   throw crearError(
     'El período debe ser del día 1 al 15 o del 16 al último día del mes.'
   );
@@ -144,6 +167,7 @@ const obtenerFechaPago = (fechaInicio, fechaFin) => {
 const calcularISSS = (salarioQuincenal) => {
   // ISSS laboral: 3%.
   const base = Math.min(salarioQuincenal, 500);
+
   return desdeCentavos(
     Math.round(aCentavos(base) * 0.03)
   );
@@ -167,31 +191,35 @@ const calcularISRQuincenal = ({
   let baseGravada = redondear(
     remuneracionGravada - isss - afp
   );
+
   if (salarioMensual * 12 <= 9100) {
     baseGravada = Math.max(
       0,
       redondear(baseGravada - (1600 / 24))
     );
   }
+
   // Tabla de retención quincenal.
   if (baseGravada <= 275) {
     return 0;
   }
+
   if (baseGravada <= 447.62) {
     return redondear(
       8.83 + (baseGravada - 275) * 0.10
     );
   }
+
   if (baseGravada <= 1019.05) {
     return redondear(
       30 + (baseGravada - 447.62) * 0.20
     );
   }
+
   return redondear(
     144.28 + (baseGravada - 1019.05) * 0.30
   );
 };
-
 
 
 // CALCULAR NÓMINA DE UN EMPLEADO
@@ -203,6 +231,7 @@ const calcularNominaEmpleado = ({
   salarioMensual = Number(salarioMensual);
   salarioQuincenal = Number(salarioQuincenal);
   bonificaciones = Number(bonificaciones);
+
   if (
     !Number.isFinite(salarioMensual) ||
     salarioMensual < 0 ||
@@ -221,8 +250,10 @@ const calcularNominaEmpleado = ({
   const remuneracionGravada = redondear(
     salarioQuincenal + bonificaciones
   );
+
   const deduccionISSS = calcularISSS(remuneracionGravada);
   const deduccionAFP = calcularAFP(remuneracionGravada);
+
   const deduccionISR = calcularISRQuincenal({
     remuneracionGravada,
     isss: deduccionISSS,
@@ -233,14 +264,17 @@ const calcularNominaEmpleado = ({
   const deducciones = redondear(
     deduccionISSS + deduccionAFP + deduccionISR
   );
+
   const salarioNeto = redondear(
     salarioQuincenal + bonificaciones - deducciones
   );
+
   if (salarioNeto < 0) {
     throw crearError(
       'Las deducciones superan el salario del empleado.'
     );
   }
+
   return {
     salario_base: salarioQuincenal,
     bonificaciones,
@@ -253,65 +287,144 @@ const calcularNominaEmpleado = ({
 };
 
 
-
 // 1. REGISTRAR EMPLEADO
 const registrarEmpleado = async ({
   sucursalId,
-  usuarioId = null,
   nombre,
   documento,
   telefono = null,
-  correo = null,
+  correo,
   cargo,
   fechaContratacion,
-  salarioBase
+  salarioBase,
+  clave,
+  rolNombre
 }) => {
+  const client = await pool.connect();
   try {
-    const resultado = await pool.query(
-      `INSERT INTO core.empleados (
-        sucursal_id,
-        usuario_id,
-        nombre,
-        documento,
-        telefono,
-        correo,
-        cargo,
-        fecha_contratacion,
-        salario_base
-      )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      RETURNING *`,
+    await client.query('BEGIN');
+
+    // -----------------------------------------------------
+    // 1. VALIDAR QUE EL ROL EXISTA Y ESTÉ ACTIVO
+    // -----------------------------------------------------
+    const nombreRol = rolNombre.trim().toUpperCase();
+    const rol = await client.query(
+      `SELECT rol_id, nombre
+       FROM core.roles
+       WHERE UPPER(nombre) = $1
+         AND activo = TRUE`,
+      [nombreRol]
+    );
+    if (rol.rowCount === 0) {
+      throw crearError(
+        'El rol seleccionado no existe o está inactivo.',
+        400
+      );
+    }
+
+    // -----------------------------------------------------
+    // 2. GENERAR HASH DE CONTRASEÑA
+    // -----------------------------------------------------
+    const passwordHash = await bcrypt.hash(clave, 12);
+
+    // -----------------------------------------------------
+    // 3. CREAR CUENTA DE USUARIO
+    // -----------------------------------------------------
+    const usuario = await client.query(
+      `INSERT INTO core.usuarios (
+          sucursal_id,
+          rol_id,
+          nombre,
+          correo,
+          password_hash
+       )
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING
+          usuario_id,
+          sucursal_id,
+          rol_id,
+          nombre,
+          correo,
+          activo`,
       [
         sucursalId,
-        usuarioId,
+        rol.rows[0].rol_id,
+        nombre.trim(),
+        correo.trim().toLowerCase(),
+        passwordHash
+      ]
+    );
+    const usuarioCreado = usuario.rows[0];
+
+    // -----------------------------------------------------
+    // 4. CREAR REGISTRO LABORAL
+    // -----------------------------------------------------
+    const empleado = await client.query(
+      `INSERT INTO core.empleados (
+          sucursal_id,
+          usuario_id,
+          nombre,
+          documento,
+          telefono,
+          correo,
+          cargo,
+          fecha_contratacion,
+          salario_base
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       RETURNING
+          empleado_id,
+          sucursal_id,
+          usuario_id,
+          nombre,
+          documento,
+          telefono,
+          correo,
+          cargo,
+          fecha_contratacion,
+          salario_base,
+          activo`,
+      [
+        sucursalId,
+        usuarioCreado.usuario_id,
         nombre.trim(),
         documento.trim(),
-        telefono,
-        correo,
+        telefono ? telefono.trim() : null,
+        correo.trim().toLowerCase(),
         cargo.trim(),
         fechaContratacion,
         salarioBase
       ]
     );
-    return resultado.rows[0];
+
+    // -----------------------------------------------------
+    // 5. CONFIRMAR TRANSACCIÓN
+    // -----------------------------------------------------
+    await client.query('COMMIT');
+    return {
+      ...empleado.rows[0],
+      rol: nombreRol
+    };
 
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') {
       throw crearError(
-        'El documento o usuario ya está asociado a otro empleado.',
+        'El correo o documento ya está registrado. Verifique los datos.',
         409
       );
     }
     if (error.code === '23503') {
       throw crearError(
-        'La sucursal o el usuario indicado no existe.',
+        'La sucursal, el usuario o el rol indicado no existe.',
         400
       );
     }
     throw error;
+  } finally {
+    client.release();
   }
 };
-
 
 
 // 2. CONSULTAR EMPLEADOS POR SUCURSAL
@@ -334,9 +447,33 @@ const obtenerEmpleados = async (sucursalId) => {
      ORDER BY nombre`,
     [sucursalId]
   );
+
   return resultado.rows;
 };
 
+
+const obtenerPlanillas = async (sucursalId) => {
+  const resultado = await pool.query(
+    `SELECT
+        p.planilla_id,
+        p.nombre,
+        p.fecha_inicio,
+        p.fecha_fin,
+        p.fecha_pago,
+        p.estado,
+        p.sucursal_id,
+        COUNT(d.detalle_planilla_id)::INTEGER AS cantidad_empleados
+     FROM core.planillas p
+     LEFT JOIN core.detalle_planillas d
+       ON d.planilla_id = p.planilla_id
+     WHERE p.sucursal_id = $1
+     GROUP BY p.planilla_id
+     ORDER BY p.fecha_inicio DESC, p.planilla_id DESC`,
+    [sucursalId]
+  );
+
+  return resultado.rows;
+};
 
 
 // 3. CREAR PLANILLA
@@ -351,6 +488,7 @@ const crearPlanilla = async ({
     fechaInicio,
     fechaFin
   );
+
   try {
     const resultado = await pool.query(
       `INSERT INTO core.planillas (
@@ -373,7 +511,7 @@ const crearPlanilla = async ({
       ]
     );
     return resultado.rows[0];
-
+  
   } catch (error) {
     if (error.code === '23505') {
       throw crearError(
@@ -392,27 +530,35 @@ const crearPlanilla = async ({
 };
 
 
-
 // 4. GENERAR DETALLE DE PLANILLA
 const generarDetallePlanilla = async ({
   planillaId,
+  sucursalId,
   bonificacionesPorEmpleado = []
 }) => {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
+
     const planillaResultado = await client.query(
       `SELECT *
        FROM core.planillas
        WHERE planilla_id = $1
+         AND sucursal_id = $2
        FOR UPDATE`,
-      [planillaId]
+      [planillaId, sucursalId]
     );
+
     if (planillaResultado.rowCount === 0) {
-      throw crearError('La planilla no existe.', 404);
+      throw crearError(
+        'La planilla no existe en la sucursal seleccionada.',
+        404
+      );
     }
 
     const planilla = planillaResultado.rows[0];
+
     if (planilla.estado !== 'PENDIENTE') {
       throw crearError(
         'Solo se puede generar el detalle de una planilla pendiente.',
@@ -427,12 +573,14 @@ const generarDetallePlanilla = async ({
        LIMIT 1`,
       [planillaId]
     );
+
     if (detalleExistente.rowCount > 0) {
       throw crearError(
         'La planilla ya tiene empleados registrados.',
         409
       );
     }
+
     if (!Array.isArray(bonificacionesPorEmpleado)) {
       throw crearError(
         'Las bonificaciones deben enviarse como una lista.'
@@ -456,6 +604,7 @@ const generarDetallePlanilla = async ({
        FOR SHARE`,
       [planilla.sucursal_id, planilla.fecha_fin]
     );
+
     if (empleadosResultado.rowCount === 0) {
       throw crearError(
         'No hay empleados activos para generar esta planilla.',
@@ -465,6 +614,7 @@ const generarDetallePlanilla = async ({
 
     // Validar bonificaciones.
     const bonificacionesMap = new Map();
+
     for (const item of bonificacionesPorEmpleado) {
       if (
         !item ||
@@ -479,6 +629,7 @@ const generarDetallePlanilla = async ({
       }
 
       const id = String(item.empleadoId);
+
       if (bonificacionesMap.has(id)) {
         throw crearError(
           'No se puede repetir un empleado en las bonificaciones.'
@@ -498,6 +649,7 @@ const generarDetallePlanilla = async ({
         empleado => String(empleado.empleado_id)
       )
     );
+
     for (const id of bonificacionesMap.keys()) {
       if (!idsEmpleados.has(id)) {
         throw crearError(
@@ -507,6 +659,7 @@ const generarDetallePlanilla = async ({
     }
 
     const detalles = [];
+
     for (const empleado of empleadosResultado.rows) {
       const bonificaciones =
         bonificacionesMap.get(
@@ -554,13 +707,16 @@ const generarDetallePlanilla = async ({
           calculo.deduccion_isr
         ]
       );
+
       detalles.push({
         empleado_id: empleado.empleado_id,
         nombre: empleado.nombre,
         ...resultado.rows[0]
       });
     }
+
     await client.query('COMMIT');
+
     return {
       planilla_id: planillaId,
       sucursal_id: planilla.sucursal_id,
@@ -571,15 +727,15 @@ const generarDetallePlanilla = async ({
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
+
   } finally {
     client.release();
   }
 };
 
 
-
 // 5. CONSULTAR PLANILLA Y DETALLE
-const obtenerPlanilla = async (planillaId) => {
+const obtenerPlanilla = async (planillaId, sucursalId) => {
   const resultado = await pool.query(
     `SELECT
         p.*,
@@ -609,23 +765,29 @@ const obtenerPlanilla = async (planillaId) => {
      LEFT JOIN core.empleados e
        ON e.empleado_id = d.empleado_id
      WHERE p.planilla_id = $1
+       AND p.sucursal_id = $2
      GROUP BY p.planilla_id, s.sucursal_id`,
-    [planillaId]
+    [planillaId, sucursalId]
   );
+
   if (resultado.rowCount === 0) {
-    throw crearError('La planilla no existe.', 404);
+    throw crearError(
+      'La planilla no existe en la sucursal seleccionada.',
+      404
+    );
   }
+
   return resultado.rows[0];
 };
 
 
-
 // 6. PROCESAR PLANILLA
-const procesarPlanilla = async (planillaId) => {
+const procesarPlanilla = async (planillaId, sucursalId) => {
   const resultado = await pool.query(
     `UPDATE core.planillas
      SET estado = 'PROCESADA'
      WHERE planilla_id = $1
+       AND sucursal_id = $2
        AND estado = 'PENDIENTE'
        AND EXISTS (
          SELECT 1
@@ -633,47 +795,190 @@ const procesarPlanilla = async (planillaId) => {
          WHERE d.planilla_id = core.planillas.planilla_id
        )
      RETURNING *`,
-    [planillaId]
+    [planillaId, sucursalId]
   );
+
   if (resultado.rowCount === 0) {
     throw crearError(
-      'No se pudo procesar la planilla. Verifique que exista, esté pendiente y tenga empleados.',
+      'No se pudo procesar la planilla. Verifique que exista en la sucursal seleccionada, esté pendiente y tenga empleados.',
       409
     );
   }
+
+  return resultado.rows[0];
+};
+
+
+// 7. MARCAR PLANILLA COMO PAGADA
+const marcarPlanillaPagada = async (planillaId, sucursalId) => {
+  const resultado = await pool.query(
+    `UPDATE core.planillas
+     SET estado = 'PAGADA'
+     WHERE planilla_id = $1
+       AND sucursal_id = $2
+       AND estado = 'PROCESADA'
+     RETURNING *`,
+    [planillaId, sucursalId]
+  );
+
+  if (resultado.rowCount === 0) {
+    throw crearError(
+      'No se pudo pagar la planilla. Verifique que pertenezca a la sucursal seleccionada y esté procesada.',
+      409
+    );
+  }
+
   return resultado.rows[0];
 };
 
 
 
-// 7. MARCAR PLANILLA COMO PAGADA
-const marcarPlanillaPagada = async (planillaId) => {
-  const resultado = await pool.query(
-    `UPDATE core.planillas
-     SET estado = 'PAGADA'
-     WHERE planilla_id = $1
-       AND estado = 'PROCESADA'
-     RETURNING *`,
-    [planillaId]
-  );
-  if (resultado.rowCount === 0) {
-    throw crearError(
-      'Solo se puede pagar una planilla previamente procesada.',
-      409
+const desactivarEmpleado = async ({
+  empleadoId,
+  administradorId,
+  sucursalId,
+  claveAdministrador
+}) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // 1. Verificar al administrador autenticado.
+    const adminResult = await client.query(
+      `SELECT u.usuario_id, u.password_hash
+       FROM core.usuarios u
+       INNER JOIN core.roles r ON r.rol_id = u.rol_id
+       WHERE u.usuario_id = $1
+         AND u.activo = TRUE
+         AND r.activo = TRUE
+         AND UPPER(r.nombre) = 'ADMINISTRADOR'
+       FOR UPDATE OF u`,
+      [administradorId]
     );
+    if (adminResult.rowCount === 0) {
+      throw crearError('Administrador no autorizado.', 403);
+    }
+
+    // 2. Verificar la contraseña real.
+    const claveValida = await bcrypt.compare(
+      claveAdministrador,
+      adminResult.rows[0].password_hash
+    );
+    if (!claveValida) {
+      throw crearError('Contraseña incorrecta.', 403);
+    }
+
+    // 3. Buscar empleado de la sucursal actual.
+    const empleadoResult = await client.query(
+      `SELECT empleado_id, usuario_id, nombre, activo
+       FROM core.empleados
+       WHERE empleado_id = $1
+         AND sucursal_id = $2
+       FOR UPDATE`,
+      [empleadoId, sucursalId]
+    );
+    if (empleadoResult.rowCount === 0) {
+      throw crearError('Empleado no encontrado.', 404);
+    }
+    const empleado = empleadoResult.rows[0];
+    if (!empleado.activo) {
+      throw crearError('El empleado ya está inactivo.', 409);
+    }
+    if (
+      empleado.usuario_id !== null &&
+      String(empleado.usuario_id) === String(administradorId)
+    ) {
+      throw crearError(
+        'No puedes desactivar tu propia cuenta.',
+        403
+      );
+    }
+
+    // 4. Si es administrador, proteger el último activo.
+    if (empleado.usuario_id !== null) {
+      const cuentaResult = await client.query(
+        `SELECT u.usuario_id, r.nombre AS rol
+         FROM core.usuarios u
+         INNER JOIN core.roles r ON r.rol_id = u.rol_id
+         WHERE u.usuario_id = $1
+         FOR UPDATE OF u`,
+        [empleado.usuario_id]
+      );
+      if (
+        cuentaResult.rowCount > 0 &&
+        cuentaResult.rows[0].rol.toUpperCase() === 'ADMINISTRADOR'
+      ) {
+        // Serializar desactivaciones de administradores.
+        await client.query(
+          'SELECT pg_advisory_xact_lock($1)',
+          [847291]
+        );
+        const activos = await client.query(
+          `SELECT COUNT(*)::int AS total
+           FROM core.usuarios u
+           INNER JOIN core.roles r ON r.rol_id = u.rol_id
+           WHERE u.activo = TRUE
+             AND r.activo = TRUE
+             AND UPPER(r.nombre) = 'ADMINISTRADOR'`
+        );
+        if (activos.rows[0].total <= 1) {
+          throw crearError(
+            'No se puede desactivar al último administrador.',
+            409
+          );
+        }
+      }
+    }
+
+    // 5. Desactivar el registro laboral.
+    await client.query(
+      `UPDATE core.empleados
+       SET activo = FALSE
+       WHERE empleado_id = $1`,
+      [empleadoId]
+    );
+
+    // 6. Desactivar la cuenta de acceso vinculada.
+    if (empleado.usuario_id !== null) {
+      await client.query(
+        `UPDATE core.usuarios
+         SET activo = FALSE
+         WHERE usuario_id = $1`,
+        [empleado.usuario_id]
+      );
+    }
+    await client.query('COMMIT');
+    console.info('Empleado desactivado', {
+      empleadoId,
+      administradorId,
+      sucursalId
+    });
+    return {
+      empleado_id: empleado.empleado_id,
+      nombre: empleado.nombre,
+      activo: false
+    };
+
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-  return resultado.rows[0];
 };
 
 
 
 // EXPORTACIONES
+
 module.exports = {
   registrarEmpleado,
   obtenerEmpleados,
+  obtenerPlanillas,
   crearPlanilla,
   generarDetallePlanilla,
   obtenerPlanilla,
   procesarPlanilla,
-  marcarPlanillaPagada
+  marcarPlanillaPagada,
+  desactivarEmpleado
 };

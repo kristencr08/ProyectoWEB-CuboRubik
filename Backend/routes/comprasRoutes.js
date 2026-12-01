@@ -13,7 +13,7 @@ const {
 } = require('../controllers/comprasController');
 
 // Todas las rutas de compras requieren sesión y rol administrativo
-router.use(verificarToken, permitirRoles('ADMINISTRADOR', 'GERENTE'));
+router.use(verificarToken, permitirRoles('GERENTE'));
 
 // GET /api/compras
 router.get('/', obtenerCompras);

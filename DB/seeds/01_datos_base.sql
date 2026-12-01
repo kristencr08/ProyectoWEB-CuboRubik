@@ -5,6 +5,17 @@
 -- ==========================================
 
 -- 1. SUCURSALES
+UPDATE core.sucursales sur
+SET nombre = 'Sucursal Central',
+    direccion = 'Direccion de prueba - San Salvador',
+    telefono = '2222-1000'
+WHERE sur.nombre = 'Sucursal Sur'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM core.sucursales central
+      WHERE central.nombre = 'Sucursal Central'
+  );
+
 INSERT INTO core.sucursales
     (nombre, direccion, telefono)
 SELECT

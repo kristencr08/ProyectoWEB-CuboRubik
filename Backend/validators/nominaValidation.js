@@ -23,7 +23,6 @@ const esMontoValido = (monto) =>
 // ==========================================
 // VALIDAR REGISTRO DE EMPLEADO
 // ==========================================
-
 const validarEmpleado = (datos) => {
   const errores = [];
   if (!esObjetoValido(datos)) {
@@ -41,13 +40,15 @@ const validarEmpleado = (datos) => {
     correo,
     cargo,
     fechaContratacion,
-    salarioBase
+    salarioBase,
+    clave,
+    rolNombre
   } = datos;
   if (!esIdValido(sucursalId)) {
     errores.push('Debe indicar una sucursal válida.');
   }
-  if (!esTextoValido(nombre, 3) || nombre.length > 150) {
-    errores.push('El nombre debe contener entre 3 y 150 caracteres.');
+  if (!esTextoValido(nombre, 3) || nombre.length > 120) {
+  errores.push('El nombre debe contener entre 3 y 120 caracteres.');
   }
   if (!esTextoValido(documento, 3) || documento.length > 30) {
     errores.push('El documento debe contener entre 3 y 30 caracteres.');
@@ -59,12 +60,15 @@ const validarEmpleado = (datos) => {
   ) {
     errores.push('El teléfono no es válido.');
   }
+
+  // El correo ahora es obligatorio porque también será
+  // el identificador de inicio de sesión.
   if (
-    correo !== undefined &&
-    correo !== null &&
-    (typeof correo !== 'string' || correo.length > 150)
+    typeof correo !== 'string' ||
+    correo.length > 150 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())
   ) {
-    errores.push('El correo no es válido.');
+    errores.push('Debe proporcionar un correo electrónico válido.');
   }
   if (!esTextoValido(cargo, 2) || cargo.length > 100) {
     errores.push('El cargo debe contener entre 2 y 100 caracteres.');
@@ -79,11 +83,35 @@ const validarEmpleado = (datos) => {
   if (!esMontoValido(salarioBase)) {
     errores.push('El salario base debe ser un número igual o mayor a cero.');
   }
+
+  // Contraseña inicial.
+  if (
+    typeof clave !== 'string' ||
+    clave.length < 8 ||
+    Buffer.byteLength(clave, 'utf8') > 72
+  ) {
+    errores.push('La contraseña debe tener al menos 8 caracteres y no superar 72 bytes.');
+  }
+
+  // Roles permitidos.
+  const rolesPermitidos = [
+    'ADMINISTRADOR',
+    'GERENTE',
+    'CAJERO',
+    'COCINERO'
+  ];
+  if (
+    typeof rolNombre !== 'string' ||
+    !rolesPermitidos.includes(rolNombre.trim().toUpperCase())
+  ) {
+    errores.push('Debe seleccionar un rol válido.');
+  }
   return {
     valido: errores.length === 0,
     errores
   };
 };
+
 
 // ==========================================
 // VALIDAR CREACIÓN DE PLANILLA

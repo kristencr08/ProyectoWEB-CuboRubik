@@ -3,19 +3,27 @@ const router = express.Router();
 const {
     registrarEmpleado,
     obtenerEmpleados,
+    obtenerPlanillas,
     crearPlanilla,
     generarDetallePlanilla,
     obtenerPlanilla,
     procesarPlanilla,
-    marcarPlanillaPagada
+    marcarPlanillaPagada,
+    desactivarEmpleado
 } = require('../controllers/nominaController');
 
 const { verificarToken } = require('../middlewares/authMiddleware');
+const { permitirRoles } = require('../middlewares/rolMiddleware');
 
 
 // RUTAS DE EMPLEADOS
 // Registrar un empleado
-router.post('/empleados', verificarToken, registrarEmpleado);
+router.post(
+    '/empleados',
+    verificarToken,
+    permitirRoles('ADMINISTRADOR'),
+    registrarEmpleado
+);
 // Obtener empleados de una sucursal
 router.get(
     '/empleados/sucursal/:sucursalId',
@@ -25,6 +33,12 @@ router.get(
 
 
 // RUTAS DE PLANILLAS
+router.get(
+    '/planillas/sucursal/:sucursalId',
+    verificarToken,
+    permitirRoles('ADMINISTRADOR', 'GERENTE'),
+    obtenerPlanillas
+);
 // Crear planilla quincenal
 router.post('/planillas', verificarToken, crearPlanilla);
 // Generar detalles y calcular deducciones
@@ -38,6 +52,12 @@ router.get(
     '/planillas/:planillaId',
     verificarToken,
     obtenerPlanilla
+);
+router.patch(
+  '/empleados/:empleadoId/desactivar',
+  verificarToken,
+  permitirRoles('ADMINISTRADOR'),
+  desactivarEmpleado
 );
 // Procesar planilla
 router.post(

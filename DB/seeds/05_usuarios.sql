@@ -4,6 +4,13 @@
 -- Restaurante Origenes SV
 -- ==========================================
 
+UPDATE core.usuarios
+SET nombre = CASE correo
+    WHEN 'admin@origenes.test' THEN 'Administrador Central'
+    WHEN 'cajero@origenes.test' THEN 'Cajero Central'
+END
+WHERE correo IN ('admin@origenes.test', 'cajero@origenes.test');
+
 INSERT INTO core.usuarios (
     sucursal_id,
     rol_id,

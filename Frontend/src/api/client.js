@@ -34,7 +34,10 @@ async function request(path, { method = 'GET', body } = {}) {
           .map((e) => (typeof e === 'string' ? e : e.mensaje || JSON.stringify(e)))
           .join('. ')
       : ''
-    throw new Error(data.mensaje || detalle || 'Error en la solicitud')
+    const errorHttp = res.status === 404
+      ? `No se encontro la ruta solicitada: ${path}`
+      : `Error HTTP ${res.status} al solicitar ${path}`
+    throw new Error(data.mensaje || detalle || errorHttp)
   }
   return data
 }
@@ -52,6 +55,9 @@ function aQuery(filtros = {}) {
 export const api = {
   // Auth y perfil
   login: (usuario, clave) => request('/auth/login', { method: 'POST', body: { usuario, clave } }),
+  sucursales: () => request('/auth/sucursales'),
+  seleccionarSucursal: (sucursalId) =>
+    request('/auth/seleccionar-sucursal', { method: 'POST', body: { sucursalId } }),
   perfil: () => request('/perfil'),
   turnoActual: () => request('/perfil/turno-actual'),
 
@@ -98,6 +104,9 @@ export const api = {
   // RRHH y nómina
   empleados: (sucursalId) => request(`/nomina/empleados/sucursal/${sucursalId}`),
   crearEmpleado: (datos) => request('/nomina/empleados', { method: 'POST', body: datos }),
+
+desactivarEmpleado: (empleadoId, claveAdministrador) => request(`/nomina/empleados/${empleadoId}/desactivar`, 
+  {method: 'PATCH', body: { claveAdministrador } }),
   planillas: (sucursalId) => request(`/nomina/planillas/sucursal/${sucursalId}`),
   crearPlanilla: (datos) => request('/nomina/planillas', { method: 'POST', body: datos }),
   generarDetallePlanilla: (planillaId, datos = {}) =>

@@ -2,11 +2,11 @@
 /*IDENTIDAD VISUAL ORÍGENES SV*/
 
 :root {
-  --verde: #214B3B;
-  --verde-oscuro: #193B2E;
-  --verde-claro: #E7EFE9;
+  --verde: #6D1615;
+  --verde-oscuro: #4E0F0F;
+  --verde-claro: #F3E7E7;
 
-  --terracota: #B85C3B;
+  --terracota: #9C5A12;
   --dorado: #D0A451;
 
   --crema: #F4EBDD;
@@ -79,7 +79,7 @@ a {
 .form-control:focus,
 .form-select:focus {
   border-color: var(--verde);
-  box-shadow: 0 0 0 0.2rem rgba(33, 75, 59, 0.12);
+  box-shadow: 0 0 0 0.2rem rgba(109, 22, 21, 0.12);
 }
 
 /*ESTRUCTURA GENERAL*/
@@ -97,7 +97,7 @@ a {
 }
 
 .contenido > main {
-  min-height: calc(100vh - 57px);
+  min-height: calc(100vh - 120px);
   background: var(--crema);
 }
 
@@ -297,7 +297,7 @@ a {
 
 .producto-card:hover {
   transform: translateY(-3px);
-  box-shadow: 0 6px 16px rgba(33, 75, 59, 0.12) !important;
+  box-shadow: 0 6px 16px rgba(109, 22, 21, 0.12) !important;
   border-color: var(--verde-claro) !important;
 }
 
@@ -389,6 +389,11 @@ a {
 
 /*IMPRESIÓN DE COMPROBANTES*/
 
+.boleta-nomina {
+  color: #212529;
+  background: #fff;
+}
+
 @media print {
   body * {
     visibility: hidden;
@@ -406,6 +411,11 @@ a {
     width: 100%;
   }
 
+  .boleta-nomina {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -415,40 +425,40 @@ a {
 /*NUEVO DISEÑO DEL MENU LATERAL*/
 
 .sidebar {
-  background-color: #E7EFE9;
-  border-right: 1px solid #D1DED4;
+  background-color: #F3E7E7;
+  border-right: 1px solid #E2CFD0;
 }
 
 /*Area del logotipo*/
 .sidebar-marca {
-  background-color: #E7EFE9;
-  border-bottom: 1px solid #D1DED4;
+  background-color: #F3E7E7;
+  border-bottom: 1px solid #E2CFD0;
 }
 
 /*Titulos de las secciones*/
 .menu-titulo {
-  color: #527563;
+  color: #8A4B4D;
 }
 
 /*Enlaces del menu*/
 .menu-link {
-  color: #214B3B;
+  color: #6D1615;
 }
 
 /*Iconos*/
 .menu-link i {
-  color: #214B3B;
+  color: #6D1615;
 }
 
 /*Efecto al pasar el cursor*/
 .menu-link:hover {
-  background-color: #D5E4D9;
-  color: #193B2E;
+  background-color: #E8D3D4;
+  color: #4E0F0F;
 }
 
 /*Apartado seleccionado*/
 .menu-link.activo {
-  background-color: #214B3B;
+  background-color: #6D1615;
   color: #FFFFFF;
   font-weight: 700;
 }
@@ -458,3 +468,142 @@ a {
 }
 
 
+/*BOTON PRIMARIO (reactstrap color="primary") CON EL COLOR PRINCIPAL*/
+
+.btn-primary {
+  --bs-btn-bg: var(--verde);
+  --bs-btn-border-color: var(--verde);
+  --bs-btn-color: #fff;
+
+  --bs-btn-hover-bg: var(--verde-oscuro);
+  --bs-btn-hover-border-color: var(--verde-oscuro);
+  --bs-btn-hover-color: #fff;
+
+  --bs-btn-active-bg: var(--verde-oscuro);
+  --bs-btn-active-border-color: var(--verde-oscuro);
+  --bs-btn-active-color: #fff;
+
+  --bs-btn-disabled-bg: var(--verde);
+  --bs-btn-disabled-border-color: var(--verde);
+  --bs-btn-disabled-color: #fff;
+}
+
+/*OCULTAR MENU LATERAL EN ESCRITORIO*/
+@media (min-width: 768px) {
+  .app-shell.sidebar-oculto .sidebar {
+    display: none;
+  }
+}
+
+/*BANNER SUPERIOR*/
+
+.banner {
+  position: relative;
+  min-height: 120px;
+  overflow: hidden;
+  background-color: var(--verde); /* se ve mientras carga la imagen */
+}
+
+.banner-imagen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+/* Oscurece el lado izquierdo para que el texto se lea sobre la foto */
+.banner-capa {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(52, 9, 9, 0.75) 0%,
+    rgba(52, 9, 9, 0.4) 55%,
+    rgba(52, 9, 9, 0.05) 100%
+  );
+}
+
+.banner-contenido {
+  position: relative;
+  z-index: 1;
+  min-height: 120px;
+  padding: 0.9rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.banner-izq {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.banner-eslogan {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(1.3rem, 2.6vw, 2rem);
+  line-height: 1.15;
+  color: var(--crema);
+  margin: 0;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* Fecha con una línea dorada al lado, sin pastilla ni ícono */
+.banner-fecha {
+  margin-top: 0.5rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--dorado);
+  color: var(--crema);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+
+/* Bloque de usuario sobre la foto */
+.banner .usuario-top {
+  background: rgba(52, 9, 9, 0.6);
+  padding: 0.4rem 0.75rem;
+  border-radius: 12px;
+}
+
+.banner .usuario-nombre {
+  color: var(--crema);
+}
+
+.banner .usuario-sucursal {
+  color: rgba(244, 235, 221, 0.8);
+}
+
+/*MENU LATERAL: BOTON DE 3 RAYITAS (escritorio)*/
+@media (min-width: 768px) {
+  .sidebar-marca {
+    position: relative;
+  }
+
+  .btn-menu-sidebar {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+  }
+}
+
+/*Que el contenido siempre ocupe todo el ancho*/
+#root {
+  width: 100%;
+}
+
+.app-shell {
+  width: 100%;
+}
+
+/*Banner mas bajo en celular*/
+@media (max-width: 767px) {
+  .banner,
+  .banner-contenido {
+    min-height: 100px;
+  }
+}

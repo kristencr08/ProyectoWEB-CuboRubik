@@ -144,6 +144,7 @@ export default function Recetas() {
                 <th className="text-end">Costo</th>
                 <th className="text-end">Margen</th>
                 <th className="text-center">Ingredientes</th>
+                <th className="text-center">Se pueden preparar</th>
                 <th>Estado</th>
                 <th />
               </tr>
@@ -151,7 +152,7 @@ export default function Recetas() {
             <tbody>
               {visibles.length === 0 && (
                 <tr>
-                  <td colSpan="7" className="text-center text-muted py-4">
+                  <td colSpan="8" className="text-center text-muted py-4">
                     {productos.length === 0
                       ? 'No hay productos elaborados registrados.'
                       : 'No hay productos que coincidan con los filtros.'}
@@ -181,6 +182,18 @@ export default function Recetas() {
                       )}
                     </td>
                     <td className="text-center">{p.ingredientes.length}</td>
+                    <td className="text-center">
+                    {!tiene ? '—' : p.porciones_disponibles === 0 ? (
+                      <Badge color="danger">Agotado</Badge>
+                    ) : (
+                    <>
+                      <Badge color={p.porciones_disponibles <= 10 ? 'warning' : 'success'}>
+                    {p.porciones_disponibles}
+                      </Badge>
+                    <div className="text-muted small">Limita: {p.ingrediente_limitante}</div>
+                    </>
+                     )}
+</td>
                     <td>
                       <Badge color={estado.color}>{estado.texto}</Badge>
                     </td>

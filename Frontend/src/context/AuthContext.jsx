@@ -15,6 +15,20 @@ export function AuthProvider({ children }) {
   const login = async (usuario, clave) => {
     const data = await api.login(usuario, clave)
     localStorage.setItem('token', data.token)
+
+    try {
+      const resultado = await api.sucursales()
+      return resultado.sucursales
+    } catch (err) {
+      localStorage.removeItem('token')
+      throw err
+    }
+  }
+
+  const seleccionarSucursal = async (sucursalId) => {
+    const data = await api.seleccionarSucursal(sucursalId)
+    localStorage.setItem('token', data.token)
+
     try {
       const perfil = await api.perfil()
       localStorage.setItem('user', JSON.stringify(perfil.usuario))
@@ -26,13 +40,24 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const logout = () => {
+  const cancelarInicioSesion = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
+  }
+
+  const logout = () => {
+    cancelarInicioSesion()
+    sessionStorage.clear()
     setUser(null)
   }
 
-  return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider
+      value={{ user, login, seleccionarSucursal, cancelarInicioSesion, logout }}
+    >
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 export const useAuth = () => useContext(AuthContext)

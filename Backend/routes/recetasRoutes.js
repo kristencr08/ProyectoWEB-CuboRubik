@@ -11,14 +11,15 @@ const {
     cambiarEstado
 } = require('../controllers/recetasController');
 
-const gestionRecetas = permitirRoles('ADMINISTRADOR', 'GERENTE');
+const gestionRecetas = permitirRoles('GERENTE', 'COCINERO');
 
 // GET /api/recetas
 router.get('/', verificarToken, obtenerRecetas);
 // GET /api/recetas/:productoId
 router.get('/:productoId', verificarToken, obtenerRecetaPorProducto);
 // PUT /api/recetas/:productoId  (crear o reemplazar)
-router.put('/:productoId', verificarToken, gestionRecetas, guardarReceta);
+router.get('/', verificarToken, gestionRecetas, obtenerRecetas);
+router.get('/:productoId', verificarToken, gestionRecetas, obtenerRecetaPorProducto);
 // PATCH /api/recetas/:productoId/estado
 router.patch('/:productoId/estado', verificarToken, gestionRecetas, cambiarEstado);
 
