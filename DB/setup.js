@@ -1,4 +1,3 @@
-
 const { Client } = require('pg');
 const dotenv = require('dotenv');
 const path = require('path');
@@ -229,7 +228,7 @@ async function ejecutarEsquema(client) {
         client,
         carpetaSchema,
         0,
-        21,
+        22,
         'Creación del esquema'
     );
 }

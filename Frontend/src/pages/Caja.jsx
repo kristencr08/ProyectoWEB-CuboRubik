@@ -12,9 +12,7 @@ const ES_GESTION = ['ADMINISTRADOR', 'GERENTE']
 
 export default function Caja() {
 
-  console.log('CAJA COMPONENTE EJECUTADO')
   const { user } = useAuth()
-  console.log('USUARIO AUTENTICADO:', user)
 
   const puedeGestionar = ES_GESTION.includes(String(user?.rol).toUpperCase())
 
@@ -23,6 +21,10 @@ export default function Caja() {
   const [cargando, setCargando] = useState(true)
   const [enviando, setEnviando] = useState(false)
   const [mensaje, setMensaje] = useState(null)
+
+  const [pendientesPago, setPendientesPago] = useState([])
+  const [listosEntrega, setListosEntrega] = useState([])
+  const [metodosPago, setMetodosPago] = useState({})
 
   const [apertura, setApertura] = useState({
     cajeroId: '',
@@ -112,11 +114,54 @@ export default function Caja() {
       )
     }
 
+    if (!puedeGestionar) {
+      const [pagoResult, entregaResult] = await Promise.allSettled([
+        api.pedidosPendientesPago(),
+        api.pedidosListosEntrega(),
+      ])
+
+      if (pagoResult.status === 'fulfilled') {
+        setPendientesPago(pagoResult.value.pedidos || [])
+      } else {
+        setPendientesPago([])
+        const error = pagoResult.reason
+        errores.push(
+          `Pedidos pendientes de pago: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+
+      if (entregaResult.status === 'fulfilled') {
+        setListosEntrega(entregaResult.value.pedidos || [])
+      } else {
+        setListosEntrega([])
+        const error = entregaResult.reason
+        errores.push(
+          `Pedidos listos para entrega: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+
     if (errores.length) {
       setMensaje({ color: 'danger', texto: errores.join('. ') })
     }
 
     setCargando(false)
+  }
+
+  const cobrarPedido = (ventaId) => {
+    const metodoPago = metodosPago[ventaId] || 'EFECTIVO'
+
+    ejecutar(
+      () => api.pagarPedido(ventaId, { metodoPago }),
+      `Pedido #${ventaId} cobrado. El stock ya se descontó.`,
+    )
+  }
+
+  const confirmarEntregaPedido = (ventaId) => {
+    ejecutar(
+      () => api.entregarPedido(ventaId),
+      `Pedido #${ventaId} entregado.`,
+    )
   }
 
   useEffect(() => {
@@ -194,21 +239,6 @@ export default function Caja() {
   const misTurnosAbiertos = abiertos.filter(
     (t) => String(t.cajero_id) === String(user?.id)
   )
-
-
-console.log('USUARIO ACTUAL:', JSON.stringify(user, null, 2))
-console.log(
-  'TURNOS RECIBIDOS:',
-  JSON.stringify(abiertos, null, 2)
-)
-console.log('ID DEL USUARIO:', user?.id)
-console.log(
-  'ID DEL CAJERO ASIGNADO:',
-  abiertos.map(t => t.cajero_id)
-)
-console.log('MIS TURNOS:', JSON.stringify(misTurnosAbiertos, null, 2))
-
-
 
   return (
     <div>
@@ -388,6 +418,119 @@ console.log('MIS TURNOS:', JSON.stringify(misTurnosAbiertos, null, 2))
                                 }
                               >
                                 Autorizar
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      {!puedeGestionar && (
+        <Row className="g-3 mb-3">
+          <Col lg={6}>
+            <Card className="h-100">
+              <CardBody>
+                <h5>Pedidos pendientes de pago</h5>
+
+                {pendientesPago.length === 0 ? (
+                  <div className="text-muted">
+                    No tienes pedidos pendientes de pago.
+                  </div>
+                ) : (
+                  <div className="table-responsive">
+                    <Table size="sm" className="align-middle">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Total</th>
+                          <th>Método</th>
+                          <th />
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {pendientesPago.map((p) => (
+                          <tr key={p.venta_id}>
+                            <td>{p.venta_id}</td>
+                            <td>{money(p.total)}</td>
+                            <td>
+                              <Input
+                                type="select"
+                                bsSize="sm"
+                                value={metodosPago[p.venta_id] || 'EFECTIVO'}
+                                onChange={(e) =>
+                                  setMetodosPago({
+                                    ...metodosPago,
+                                    [p.venta_id]: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="EFECTIVO">Efectivo</option>
+                                <option value="TARJETA">Tarjeta</option>
+                                <option value="BITCOIN">Bitcoin</option>
+                                <option value="CHIVO_WALLET">Chivo Wallet</option>
+                              </Input>
+                            </td>
+                            <td className="text-end">
+                              <Button
+                                size="sm"
+                                color="success"
+                                disabled={enviando}
+                                onClick={() => cobrarPedido(p.venta_id)}
+                              >
+                                Cobrar
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          </Col>
+
+          <Col lg={6}>
+            <Card className="h-100">
+              <CardBody>
+                <h5>Pedidos listos para entrega</h5>
+
+                {listosEntrega.length === 0 ? (
+                  <div className="text-muted">
+                    No hay pedidos listos para entregar.
+                  </div>
+                ) : (
+                  <div className="table-responsive">
+                    <Table size="sm" className="align-middle">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Total</th>
+                          <th />
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {listosEntrega.map((p) => (
+                          <tr key={p.venta_id}>
+                            <td>{p.venta_id}</td>
+                            <td>{money(p.total)}</td>
+                            <td className="text-end">
+                              <Button
+                                size="sm"
+                                color="primary"
+                                disabled={enviando}
+                                onClick={() => confirmarEntregaPedido(p.venta_id)}
+                              >
+                                Confirmar entrega
                               </Button>
                             </td>
                           </tr>

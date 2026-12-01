@@ -3,14 +3,18 @@
 const pool = require('../../DB/db');
 const { responderError } = require('../utils/errores');
 const { leerIdRuta } = require('../utils/consultas');
-const { obtenerSucursalUsuario } = require('../services/contextoService');
+const { obtenerSucursalSeleccionada } = require('../services/contextoService');
 const service = require('../services/recetasService');
 const { validarReceta } = require('../validators/inventarioValidation');
 
 // GET /api/recetas
 const obtenerRecetas = async (req, res) => {
   try {
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      Number(req.usuario.sucursal_id)
+    );
     const recetas = await service.listarRecetas(sucursal.sucursal_id);
     return res.status(200).json({ ok: true, total: recetas.length, recetas });
   } catch (error) {
@@ -22,7 +26,11 @@ const obtenerRecetas = async (req, res) => {
 const obtenerRecetaPorProducto = async (req, res) => {
   try {
     const productoId = leerIdRuta(req.params.productoId, 'producto');
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      Number(req.usuario.sucursal_id)
+    );
     const receta = await service.obtenerReceta(productoId, sucursal.sucursal_id);
     return res.status(200).json({ ok: true, receta });
   } catch (error) {
@@ -41,7 +49,11 @@ const guardarReceta = async (req, res) => {
     }
 
     await service.guardarReceta(productoId, req.body);
-    const sucursal = await obtenerSucursalUsuario(pool, req.usuario.id);
+    const sucursal = await obtenerSucursalSeleccionada(
+      pool,
+      req.usuario.id,
+      Number(req.usuario.sucursal_id)
+    );
     const receta = await service.obtenerReceta(productoId, sucursal.sucursal_id);
 
     return res.status(200).json({

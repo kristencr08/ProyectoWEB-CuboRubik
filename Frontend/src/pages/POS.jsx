@@ -1000,8 +1000,15 @@ export default function POS() {
               </div>
 
               <div className="text-muted mt-1">
-                Pago: {comprobante.metodoPago.replace('_', ' ')}
+                Pago sugerido: {comprobante.metodoPago.replace('_', ' ')}
               </div>
+
+              <Alert color="warning" className="mt-2 mb-0 no-print">
+                Este pedido quedó <strong>pendiente de pago</strong>. El stock
+                todavía no se descuenta. Para cobrarlo y descontar el
+                inventario, andá a <strong>Caja y turnos → Pedidos
+                pendientes de pago</strong> y presioná "Cobrar".
+              </Alert>
             </div>
           </ModalBody>
         )}
